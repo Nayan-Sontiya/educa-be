@@ -1,5 +1,5 @@
-// models/AcademicPathwayCatalog.js
 const mongoose = require("mongoose");
+// models/AcademicPathwayCatalog.js
 
 const streamSchema = new mongoose.Schema(
   {
