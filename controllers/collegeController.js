@@ -297,3 +297,99 @@ exports.getCollegeMe = async (req, res) => {
     });
   }
 };
+
+/** College Admin: Update complete college profile */
+exports.updateCollegeProfile = async (req, res) => {
+  try {
+    const userId = req.user?._id;
+    let college = await College.findOne({ createdBy: userId });
+
+    if (!college) {
+      return res.status(404).json({ success: false, message: "College profile not found" });
+    }
+
+    const {
+      logo,
+      coverImage,
+      about,
+      vision,
+      mission,
+      yearEstablished,
+      accreditation,
+      website,
+      address,
+      courses,
+      feeDetails,
+      campusInfo,
+      placements,
+      media,
+    } = req.body || {};
+
+    if (logo !== undefined) college.logo = logo;
+    if (coverImage !== undefined) college.coverImage = coverImage;
+    if (about !== undefined) college.about = about;
+    if (vision !== undefined) college.vision = vision;
+    if (mission !== undefined) college.mission = mission;
+    if (yearEstablished !== undefined) college.yearEstablished = yearEstablished;
+    if (accreditation !== undefined) college.accreditation = accreditation;
+    if (website !== undefined) college.website = website;
+    if (address !== undefined) college.address = address;
+
+    if (courses !== undefined && Array.isArray(courses)) college.courses = courses;
+    if (feeDetails !== undefined) college.feeDetails = feeDetails;
+    if (campusInfo !== undefined) college.campusInfo = campusInfo;
+    if (placements !== undefined) college.placements = placements;
+    if (media !== undefined) college.media = media;
+
+    // Recalculate profile completion percentage
+    let score = 0;
+    if (college.name && college.officialEmail && college.phone && college.city && college.state) score += 20;
+    if (college.about && college.vision && college.mission && college.accreditation) score += 20;
+    if (college.address && college.website) score += 15;
+    if (college.courses && college.courses.length > 0) score += 15;
+    if (college.feeDetails && (college.feeDetails.hostelFeePerYear || college.feeDetails.scholarshipInfo)) score += 10;
+    if (college.placements && (college.placements.topRecruiters?.length > 0 || college.placements.avgPackage)) score += 10;
+    if (college.media && (college.media.brochurePdfUrl || college.media.galleryPhotos?.length > 0)) score += 10;
+
+    college.profileCompletionPercent = Math.min(100, Math.max(10, score));
+
+    await college.save();
+
+    return res.status(200).json({
+      success: true,
+      data: college,
+      message: "College profile updated successfully!",
+    });
+  } catch (error) {
+    console.error("updateCollegeProfile error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error occurred while updating college profile.",
+    });
+  }
+};
+
+/** Public Student: Get public college profile detail */
+exports.getPublicCollegeDetail = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const college = await College.findById(id).select("-createdBy -reviewNote -rejectionReason");
+
+    if (!college) {
+      return res.status(404).json({ success: false, message: "College not found" });
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: college,
+      message: "Public college profile fetched successfully",
+    });
+  } catch (error) {
+    console.error("getPublicCollegeDetail error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Could not fetch college details.",
+    });
+  }
+};
+

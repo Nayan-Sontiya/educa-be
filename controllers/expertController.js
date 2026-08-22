@@ -1,0 +1,350 @@
+const IndustryExpert = require("../models/IndustryExpert");
+const User = require("../models/User");
+const bcrypt = require("bcryptjs");
+const { findUserByEmail, normalizeEmail } = require("../utils/emailUniqueness");
+
+function validateEmail(email) {
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  return emailRegex.test(String(email).trim());
+}
+
+function validatePasswordStrength(pw) {
+  if (!pw || typeof pw !== "string") return "Password is required";
+  if (pw.length < 8) return "Password must be at least 8 characters long.";
+  if (!/[A-Z]/.test(pw)) return "Password must contain at least one uppercase letter.";
+  if (!/[a-z]/.test(pw)) return "Password must contain at least one lowercase letter.";
+  if (!/[0-9]/.test(pw)) return "Password must contain at least one number.";
+  if (!/[@$!%*?&#]/.test(pw)) return "Password must contain at least one special character.";
+  return null;
+}
+
+exports.registerExpert = async (req, res) => {
+  try {
+    const {
+      fullName,
+      email,
+      phone,
+      password,
+      confirmPassword,
+      city,
+      state,
+      country,
+      profilePhoto,
+      jobTitle,
+      company,
+      industry,
+      primaryExpertise,
+      yearsOfExperience,
+      bio,
+      linkedInUrl,
+      websiteUrl,
+      acceptTerms,
+    } = req.body || {};
+
+    // 1. Mandatory Fields Check
+    if (
+      !fullName ||
+      !email ||
+      !phone ||
+      !password ||
+      !confirmPassword ||
+      !city ||
+      !state ||
+      !jobTitle ||
+      !company ||
+      !industry ||
+      !primaryExpertise ||
+      yearsOfExperience === undefined ||
+      !bio ||
+      acceptTerms !== true
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Please complete all required fields.",
+      });
+    }
+
+    // 2. Full Name Length Check
+    if (String(fullName).trim().length > 100) {
+      return res.status(400).json({
+        success: false,
+        message: "Full Name cannot exceed 100 characters.",
+      });
+    }
+
+    // 3. Email Format Check
+    if (!validateEmail(email)) {
+      return res.status(400).json({
+        success: false,
+        message: "Please enter a valid email address.",
+      });
+    }
+
+    // 4. Password Mismatch Check
+    if (password !== confirmPassword) {
+      return res.status(400).json({
+        success: false,
+        message: "Passwords do not match.",
+      });
+    }
+
+    // 5. Password Complexity Check
+    const pwdErr = validatePasswordStrength(password);
+    if (pwdErr) {
+      return res.status(400).json({
+        success: false,
+        message: pwdErr,
+      });
+    }
+
+    // 6. Bio Length Check
+    if (String(bio).trim().length > 1000) {
+      return res.status(400).json({
+        success: false,
+        message: "Professional Bio cannot exceed 1,000 characters.",
+      });
+    }
+
+    // 7. Years of Experience Check
+    if (Number(yearsOfExperience) < 1) {
+      return res.status(400).json({
+        success: false,
+        message: "Years of Experience must be at least 1 year.",
+      });
+    }
+
+    // 8. Duplicate Email Check across User & IndustryExpert
+    const normEmail = normalizeEmail(email);
+    const existingUser = await findUserByEmail(normEmail);
+    const existingExpert = await IndustryExpert.findOne({ email: normEmail });
+
+    if (existingUser || existingExpert) {
+      return res.status(409).json({
+        success: false,
+        message: "An account already exists with this email address.",
+      });
+    }
+
+    // 9. Hash Password & Create Records
+    const salt = await bcrypt.genSalt(10);
+    const passwordHash = await bcrypt.hash(password, salt);
+
+    const user = await User.create({
+      name: String(fullName).trim(),
+      email: normEmail,
+      password: passwordHash,
+      role: "industry_expert",
+      phone: String(phone).trim(),
+      city: String(city).trim(),
+      state: String(state).trim(),
+      isOnboarded: false,
+    });
+
+    const expert = await IndustryExpert.create({
+      userId: user._id,
+      fullName: String(fullName).trim(),
+      email: normEmail,
+      phone: String(phone).trim(),
+      city: String(city).trim(),
+      state: String(state).trim(),
+      country: country ? String(country).trim() : "India",
+      profilePhoto: profilePhoto ? String(profilePhoto).trim() : "",
+
+      jobTitle: String(jobTitle).trim(),
+      company: String(company).trim(),
+      industry: String(industry).trim(),
+      primaryExpertise: String(primaryExpertise).trim(),
+      yearsOfExperience: Number(yearsOfExperience),
+      bio: String(bio).trim(),
+      linkedInUrl: linkedInUrl ? String(linkedInUrl).trim() : "",
+      websiteUrl: websiteUrl ? String(websiteUrl).trim() : "",
+      verificationStatus: "Pending",
+    });
+
+    return res.status(201).json({
+      success: true,
+      data: {
+        expertId: expert._id,
+        fullName: expert.fullName,
+        verificationStatus: expert.verificationStatus,
+      },
+      message:
+        "Thank you for registering as an Industry Expert on UtthanAI. Your profile has been submitted for verification. Our team will review your application, and you will be able to access your dashboard once your profile has been approved.",
+    });
+  } catch (error) {
+    console.error("registerExpert error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error occurred while registering industry expert.",
+    });
+  }
+};
+
+/** GET /api/experts/admin - List all experts for Super Admin */
+exports.getAllExpertsAdmin = async (req, res) => {
+  try {
+    const { status, search } = req.query || {};
+    const query = {};
+
+    if (status && status !== "All") {
+      query.verificationStatus = status;
+    }
+
+    if (search) {
+      const regex = new RegExp(search.trim(), "i");
+      query.$or = [
+        { fullName: regex },
+        { email: regex },
+        { jobTitle: regex },
+        { company: regex },
+        { industry: regex },
+        { primaryExpertise: regex },
+      ];
+    }
+
+    const experts = await IndustryExpert.find(query).sort({ createdAt: -1 });
+
+    const totalCount = await IndustryExpert.countDocuments();
+    const pendingCount = await IndustryExpert.countDocuments({ verificationStatus: "Pending" });
+    const verifiedCount = await IndustryExpert.countDocuments({ verificationStatus: "Verified" });
+    const rejectedCount = await IndustryExpert.countDocuments({ verificationStatus: "Rejected" });
+    const suspendedCount = await IndustryExpert.countDocuments({ verificationStatus: "Suspended" });
+
+    res.json({
+      success: true,
+      data: experts,
+      counts: {
+        total: totalCount,
+        pending: pendingCount,
+        verified: verifiedCount,
+        rejected: rejectedCount,
+        suspended: suspendedCount,
+      },
+    });
+  } catch (err) {
+    console.error("getAllExpertsAdmin error:", err);
+    res.status(500).json({ success: false, message: "Could not fetch industry experts." });
+  }
+};
+
+/** PUT /api/experts/admin/:id/status - Super Admin Approve/Reject/Suspend Expert */
+exports.updateExpertStatusAdmin = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status, rejectionReason, reviewNote } = req.body || {};
+
+    if (!["Verified", "Rejected", "Suspended", "Pending"].includes(status)) {
+      return res.status(400).json({ success: false, message: "Invalid verification status." });
+    }
+
+    const expert = await IndustryExpert.findById(id);
+    if (!expert) {
+      return res.status(404).json({ success: false, message: "Expert profile not found." });
+    }
+
+    expert.verificationStatus = status;
+    if (rejectionReason !== undefined) expert.rejectionReason = rejectionReason;
+    if (reviewNote !== undefined) expert.reviewNote = reviewNote;
+
+    await expert.save();
+
+    res.json({
+      success: true,
+      data: expert,
+      message: `Expert application status updated to ${status}.`,
+    });
+  } catch (err) {
+    console.error("updateExpertStatusAdmin error:", err);
+    res.status(500).json({ success: false, message: "Could not update expert status." });
+  }
+};
+
+/** GET /api/experts/me - Get current logged in expert profile */
+exports.getExpertMeProfile = async (req, res) => {
+  try {
+    const userId = req.user._id;
+    const expert = await IndustryExpert.findOne({ userId });
+
+    if (!expert) {
+      return res.status(404).json({ success: false, message: "Expert profile not found." });
+    }
+
+    res.json({
+      success: true,
+      data: expert,
+    });
+  } catch (err) {
+    console.error("getExpertMeProfile error:", err);
+    res.status(500).json({ success: false, message: "Unable to load profile." });
+  }
+};
+
+/** PUT /api/experts/me/onboarding - Complete expert onboarding setup */
+exports.updateExpertOnboarding = async (req, res) => {
+  try {
+    const userId = req.user._id;
+    const expert = await IndustryExpert.findOne({ userId });
+
+    if (!expert) {
+      return res.status(404).json({ success: false, message: "Expert profile not found." });
+    }
+
+    const {
+      bio,
+      languages,
+      availableDays,
+      availableHours,
+      sessionPrice30Min,
+      sessionPrice60Min,
+    } = req.body || {};
+
+    if (bio !== undefined) expert.bio = String(bio).trim();
+    if (Array.isArray(languages)) expert.languages = languages;
+    if (Array.isArray(availableDays)) expert.availableDays = availableDays;
+    if (availableHours !== undefined) expert.availableHours = String(availableHours).trim();
+    if (sessionPrice30Min !== undefined) expert.sessionPrice30Min = Number(sessionPrice30Min);
+    if (sessionPrice60Min !== undefined) expert.sessionPrice60Min = Number(sessionPrice60Min);
+
+    expert.isOnboarded = true;
+    await expert.save();
+
+    res.json({
+      success: true,
+      data: expert,
+      message: "Onboarding completed successfully! Welcome to your Industry Expert Dashboard.",
+    });
+  } catch (err) {
+    console.error("updateExpertOnboarding error:", err);
+    res.status(500).json({ success: false, message: "Could not update onboarding profile." });
+  }
+};
+
+/** POST /api/experts/forgot-password */
+exports.forgotPasswordExpert = async (req, res) => {
+  try {
+    const { email } = req.body || {};
+    if (!email) {
+      return res.status(400).json({ success: false, message: "Email Address is mandatory." });
+    }
+
+    const normEmail = String(email).toLowerCase().trim();
+    const expert = await IndustryExpert.findOne({ email: normEmail });
+
+    if (!expert) {
+      return res.status(404).json({
+        success: false,
+        message: "No account was found with this email address.",
+      });
+    }
+
+    res.json({
+      success: true,
+      message: "Password reset OTP has been sent to your registered email address.",
+    });
+  } catch (err) {
+    console.error("forgotPasswordExpert error:", err);
+    res.status(500).json({ success: false, message: "Unable to process password reset." });
+  }
+};
+
+

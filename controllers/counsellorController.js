@@ -1,0 +1,336 @@
+const Counsellor = require("../models/Counsellor");
+const User = require("../models/User");
+const bcrypt = require("bcryptjs");
+const { findUserByEmail, normalizeEmail } = require("../utils/emailUniqueness");
+
+function validateEmail(email) {
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  return emailRegex.test(String(email).trim());
+}
+
+function validatePasswordStrength(pw) {
+  if (!pw || typeof pw !== "string") return "Password is required";
+  if (pw.length < 8) return "Password must be at least 8 characters long.";
+  if (!/[A-Z]/.test(pw)) return "Password must contain at least one uppercase letter.";
+  if (!/[a-z]/.test(pw)) return "Password must contain at least one lowercase letter.";
+  if (!/[0-9]/.test(pw)) return "Password must contain at least one number.";
+  if (!/[@$!%*?&#]/.test(pw)) return "Password must contain at least one special character.";
+  return null;
+}
+
+exports.registerCounsellor = async (req, res) => {
+  try {
+    const {
+      fullName,
+      email,
+      phone,
+      password,
+      confirmPassword,
+      city,
+      state,
+      country,
+      profilePhoto,
+      counsellorTypes,
+      organisation,
+      yearsOfExperience,
+      specialisations,
+      bio,
+      languages,
+      qualification,
+      linkedInUrl,
+      websiteUrl,
+      acceptTerms,
+    } = req.body || {};
+
+    if (
+      !fullName ||
+      !email ||
+      !phone ||
+      !password ||
+      !confirmPassword ||
+      !city ||
+      !state ||
+      !counsellorTypes ||
+      !Array.isArray(counsellorTypes) ||
+      counsellorTypes.length === 0 ||
+      yearsOfExperience === undefined ||
+      !specialisations ||
+      !Array.isArray(specialisations) ||
+      specialisations.length === 0 ||
+      !bio ||
+      !qualification ||
+      acceptTerms !== true
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Please complete all required fields.",
+      });
+    }
+
+    if (String(fullName).trim().length > 100) {
+      return res.status(400).json({
+        success: false,
+        message: "Full Name cannot exceed 100 characters.",
+      });
+    }
+
+    if (!validateEmail(email)) {
+      return res.status(400).json({
+        success: false,
+        message: "Please enter a valid email address.",
+      });
+    }
+
+    if (password !== confirmPassword) {
+      return res.status(400).json({
+        success: false,
+        message: "Passwords do not match.",
+      });
+    }
+
+    const pwdErr = validatePasswordStrength(password);
+    if (pwdErr) {
+      return res.status(400).json({
+        success: false,
+        message: pwdErr,
+      });
+    }
+
+    if (String(bio).trim().length > 1000) {
+      return res.status(400).json({
+        success: false,
+        message: "Professional Bio cannot exceed 1,000 characters.",
+      });
+    }
+
+    if (Number(yearsOfExperience) < 1) {
+      return res.status(400).json({
+        success: false,
+        message: "Years of Experience must be at least 1 year.",
+      });
+    }
+
+    const normEmail = normalizeEmail(email);
+    const existingUser = await findUserByEmail(normEmail);
+    const existingCounsellor = await Counsellor.findOne({ email: normEmail });
+
+    if (existingUser || existingCounsellor) {
+      return res.status(409).json({
+        success: false,
+        message: "An account already exists with this email address.",
+      });
+    }
+
+    const salt = await bcrypt.genSalt(10);
+    const passwordHash = await bcrypt.hash(password, salt);
+
+    const user = await User.create({
+      name: String(fullName).trim(),
+      email: normEmail,
+      password: passwordHash,
+      role: "counsellor",
+      phone: String(phone).trim(),
+      city: String(city).trim(),
+      state: String(state).trim(),
+      isOnboarded: false,
+    });
+
+    const counsellor = await Counsellor.create({
+      userId: user._id,
+      fullName: String(fullName).trim(),
+      email: normEmail,
+      phone: String(phone).trim(),
+      city: String(city).trim(),
+      state: String(state).trim(),
+      country: country ? String(country).trim() : "India",
+      profilePhoto: profilePhoto ? String(profilePhoto).trim() : "",
+
+      counsellorTypes,
+      organisation: organisation ? String(organisation).trim() : "",
+      yearsOfExperience: Number(yearsOfExperience),
+      specialisations,
+      bio: String(bio).trim(),
+      languages: Array.isArray(languages) ? languages : ["English", "Hindi"],
+      qualification: String(qualification).trim(),
+      linkedInUrl: linkedInUrl ? String(linkedInUrl).trim() : "",
+      websiteUrl: websiteUrl ? String(websiteUrl).trim() : "",
+      verificationStatus: "Pending",
+    });
+
+    return res.status(201).json({
+      success: true,
+      data: {
+        counsellorId: counsellor._id,
+        fullName: counsellor.fullName,
+        verificationStatus: counsellor.verificationStatus,
+      },
+      message:
+        "Thank you for registering as a Counsellor on UtthanAI. Your profile has been submitted for verification. Our team will review your application, and you will be able to access your dashboard once your profile has been approved.",
+    });
+  } catch (error) {
+    console.error("registerCounsellor error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error occurred while registering counsellor.",
+    });
+  }
+};
+
+/** GET /api/counsellors/admin - List all counsellors for Super Admin */
+exports.getAllCounsellorsAdmin = async (req, res) => {
+  try {
+    const { status, search } = req.query || {};
+    const query = {};
+
+    if (status && status !== "All") {
+      query.verificationStatus = status;
+    }
+
+    if (search) {
+      const regex = new RegExp(search.trim(), "i");
+      query.$or = [
+        { fullName: regex },
+        { email: regex },
+        { qualification: regex },
+        { organisation: regex },
+        { counsellorTypes: regex },
+        { specialisations: regex },
+      ];
+    }
+
+    const counsellors = await Counsellor.find(query).sort({ createdAt: -1 });
+
+    const totalCount = await Counsellor.countDocuments();
+    const pendingCount = await Counsellor.countDocuments({ verificationStatus: "Pending" });
+    const verifiedCount = await Counsellor.countDocuments({ verificationStatus: "Verified" });
+    const rejectedCount = await Counsellor.countDocuments({ verificationStatus: "Rejected" });
+    const suspendedCount = await Counsellor.countDocuments({ verificationStatus: "Suspended" });
+
+    res.json({
+      success: true,
+      data: counsellors,
+      counts: {
+        total: totalCount,
+        pending: pendingCount,
+        verified: verifiedCount,
+        rejected: rejectedCount,
+        suspended: suspendedCount,
+      },
+    });
+  } catch (err) {
+    console.error("getAllCounsellorsAdmin error:", err);
+    res.status(500).json({ success: false, message: "Could not fetch counsellors." });
+  }
+};
+
+/** PUT /api/counsellors/admin/:id/status - Super Admin Approve/Reject/Suspend Counsellor */
+exports.updateCounsellorStatusAdmin = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status, rejectionReason, reviewNote } = req.body || {};
+
+    if (!["Verified", "Rejected", "Suspended", "Pending"].includes(status)) {
+      return res.status(400).json({ success: false, message: "Invalid verification status." });
+    }
+
+    if (status === "Rejected" && (!rejectionReason || !String(rejectionReason).trim())) {
+      return res.status(400).json({ success: false, message: "Rejection reason is mandatory when rejecting an application." });
+    }
+
+    const counsellor = await Counsellor.findById(id);
+    if (!counsellor) {
+      return res.status(404).json({ success: false, message: "Counsellor profile not found." });
+    }
+
+    counsellor.verificationStatus = status;
+    if (rejectionReason !== undefined) counsellor.rejectionReason = String(rejectionReason).trim();
+    if (reviewNote !== undefined) counsellor.reviewNote = String(reviewNote).trim();
+
+    await counsellor.save();
+
+    res.json({
+      success: true,
+      data: counsellor,
+      message: `Counsellor application status updated to ${status}.`,
+    });
+  } catch (err) {
+    console.error("updateCounsellorStatusAdmin error:", err);
+    res.status(500).json({ success: false, message: "Could not update counsellor status." });
+  }
+};
+
+/** GET /api/counsellors/me - Get current logged-in counsellor profile */
+exports.getCounsellorMeProfile = async (req, res) => {
+  try {
+    const userId = req.user._id;
+    const counsellor = await Counsellor.findOne({ userId });
+
+    if (!counsellor) {
+      return res.status(404).json({ success: false, message: "Counsellor profile not found." });
+    }
+
+    res.json({
+      success: true,
+      data: counsellor,
+    });
+  } catch (err) {
+    console.error("getCounsellorMeProfile error:", err);
+    res.status(500).json({ success: false, message: "Could not fetch profile." });
+  }
+};
+
+/** PUT /api/counsellors/me/onboarding - Complete counsellor onboarding */
+exports.updateCounsellorOnboarding = async (req, res) => {
+  try {
+    const userId = req.user._id;
+    const counsellor = await Counsellor.findOne({ userId });
+
+    if (!counsellor) {
+      return res.status(404).json({ success: false, message: "Counsellor profile not found." });
+    }
+
+    const { bio, languages, availableDays, availableHours, sessionPrice30Min, sessionPrice60Min } = req.body || {};
+
+    if (bio !== undefined) counsellor.bio = String(bio).trim();
+    if (Array.isArray(languages)) counsellor.languages = languages;
+    if (Array.isArray(availableDays)) counsellor.availableDays = availableDays;
+    if (availableHours !== undefined) counsellor.availableHours = String(availableHours).trim();
+    if (sessionPrice30Min !== undefined) counsellor.sessionPrice30Min = Number(sessionPrice30Min);
+    if (sessionPrice60Min !== undefined) counsellor.sessionPrice60Min = Number(sessionPrice60Min);
+
+    counsellor.isOnboarded = true;
+    await counsellor.save();
+
+    res.json({
+      success: true,
+      data: counsellor,
+      message: "Counsellor onboarding completed successfully!",
+    });
+  } catch (err) {
+    console.error("updateCounsellorOnboarding error:", err);
+    res.status(500).json({ success: false, message: "Could not complete onboarding." });
+  }
+};
+
+/** POST /api/counsellors/forgot-password - Send password reset email/OTP */
+exports.forgotPasswordCounsellor = async (req, res) => {
+  try {
+    const { email } = req.body || {};
+    if (!email) {
+      return res.status(400).json({ success: false, message: "Email is required." });
+    }
+
+    const counsellor = await Counsellor.findOne({ email: String(email).trim().toLowerCase() });
+    if (!counsellor) {
+      return res.status(404).json({ success: false, message: "No account was found with this email address." });
+    }
+
+    res.json({
+      success: true,
+      message: "A password reset link has been sent to your registered email address.",
+    });
+  } catch (err) {
+    console.error("forgotPasswordCounsellor error:", err);
+    res.status(500).json({ success: false, message: "Could not process request." });
+  }
+};

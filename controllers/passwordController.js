@@ -116,6 +116,12 @@ exports.forgotPasswordSendOtp = async (req, res) => {
     const hasDeliveryChannel = via === "email" ? !!user?.email : !!pn;
 
     if (!user || !hasDeliveryChannel) {
+      if (isEmail(String(identifier))) {
+        return res.status(404).json({
+          success: false,
+          message: "No account found with this email address.",
+        });
+      }
       return res.json(GENERIC_SEND_OTP);
     }
 
@@ -252,7 +258,13 @@ exports.forgotPasswordVerifyOtp = async (req, res) => {
       }
       const result = await verifyOtpOnUser(user, otp, "forgot");
       if (!result.ok) {
-        return res.status(400).json({ message: result.message });
+        let msg = result.message;
+        if (msg && msg.toLowerCase().includes("expired")) {
+          msg = "OTP has expired. Please request a new OTP.";
+        } else if (msg && msg.toLowerCase().includes("invalid")) {
+          msg = "Invalid OTP.";
+        }
+        return res.status(400).json({ success: false, message: msg });
       }
       clearOtp(user);
       await user.save();
@@ -286,10 +298,10 @@ exports.forgotPasswordReset = async (req, res) => {
   try {
     const { resetToken, newPassword, confirmPassword } = req.body;
     if (!resetToken || !newPassword || !confirmPassword) {
-      return res.status(400).json({ message: "Missing required fields" });
+      return res.status(400).json({ success: false, message: "Missing required fields" });
     }
     if (newPassword !== confirmPassword) {
-      return res.status(400).json({ message: "Passwords do not match" });
+      return res.status(400).json({ success: false, message: "Passwords do not match." });
     }
 
     const strength = validatePasswordStrength(newPassword);

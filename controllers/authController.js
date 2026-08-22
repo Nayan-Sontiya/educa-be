@@ -2,6 +2,8 @@
 const User = require("../models/User");
 const School = require("../models/School");
 const College = require("../models/College");
+const IndustryExpert = require("../models/IndustryExpert");
+const Counsellor = require("../models/Counsellor");
 const { schoolAccessMessage } = require("../utils/schoolAccessMessage");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
@@ -264,10 +266,10 @@ exports.loginUser = async (req, res) => {
       user = un ? await User.findOne({ username: un }) : null;
     }
 
-    if (!user) return res.status(400).json({ message: "Invalid credentials" });
+    if (!user) return res.status(400).json({ success: false, message: "Invalid email address or password." });
 
     const match = await bcrypt.compare(password, user.password);
-    if (!match) return res.status(400).json({ message: "Invalid credentials" });
+    if (!match) return res.status(400).json({ success: false, message: "Invalid email address or password." });
 
     if (user.isBlocked === true) {
       return res.status(403).json({ message: "Your account has been blocked" });
@@ -327,6 +329,32 @@ exports.loginUser = async (req, res) => {
           msg = "Your college account has been suspended. Please contact UtthanAI Support.";
         } else if (college.verificationStatus === "Blocked") {
           msg = "Your college account has been blocked. Please contact UtthanAI Support.";
+        }
+        return res.status(403).json({ success: false, message: msg });
+      }
+    }
+
+    if (user.role === "industry_expert") {
+      const expert = await IndustryExpert.findOne({ userId: user._id });
+      if (!expert || expert.verificationStatus !== "Verified") {
+        let msg = "Your application is currently under review. You'll be able to log in once your profile has been approved by the UtthanAI team.";
+        if (expert && expert.verificationStatus === "Rejected") {
+          msg = "Your application has not been approved. Please refer to the email we sent for more information or contact the UtthanAI support team.";
+        } else if (expert && expert.verificationStatus === "Suspended") {
+          msg = "Your expert account has been suspended. Please contact UtthanAI Support.";
+        }
+        return res.status(403).json({ success: false, message: msg });
+      }
+    }
+
+    if (user.role === "counsellor") {
+      const counsellor = await Counsellor.findOne({ userId: user._id });
+      if (!counsellor || counsellor.verificationStatus !== "Verified") {
+        let msg = "Your application is currently under review. You'll be able to log in once your profile has been approved by the UtthanAI team.";
+        if (counsellor && counsellor.verificationStatus === "Rejected") {
+          msg = "Your application has not been approved. Please refer to the email we sent for more information or contact the UtthanAI support team.";
+        } else if (counsellor && counsellor.verificationStatus === "Suspended") {
+          msg = "Your counsellor account has been suspended. Please contact UtthanAI Support.";
         }
         return res.status(403).json({ success: false, message: msg });
       }
