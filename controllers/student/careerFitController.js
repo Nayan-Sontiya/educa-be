@@ -120,11 +120,11 @@ function publicCareer(c) {
 
 function guideMessage(name, interests, lockedTitle, suggestions) {
   const first = (name || "").split(" ")[0] || "there";
-  if (lockedTitle) return `Great choice, ${first}! You've locked ${lockedTitle}. Keep exploring other careers anytime — you can change your choice.`;
+  if (lockedTitle) return `Great choice, ${first}! You've locked ${lockedTitle}. Keep exploring other careers in Explore Careers — you can change your choice anytime.`;
   const anyStarted = suggestions.some((s) => s.progress.tasksDone > 0);
-  if (anyStarted) return `Nice progress, ${first}! Finish the tasks on a career card, then lock the one that feels right.`;
+  if (anyStarted) return `Nice progress, ${first}! Open Explore Careers to finish your career tasks, then lock the one that feels right.`;
   const labels = interests.map((id) => INTEREST_BY_ID[id].label);
-  return `Hi ${first}! Based on your interest in ${labels.slice(0, 2).join(" and ")}${labels.length > 2 ? " and more" : ""}, here are careers to explore. Open a card to learn about it and try its tasks.`;
+  return `Hi ${first}! Based on your interest in ${labels.slice(0, 2).join(" and ")}${labels.length > 2 ? " and more" : ""}, I've picked careers for you. Tap Explore Careers to start discovering them.`;
 }
 
 /** GET /api/career-fit/dashboard — careers suggested from the student's interests */
