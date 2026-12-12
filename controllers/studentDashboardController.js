@@ -1,6 +1,7 @@
 const StudentDashboardProfile = require("../models/StudentDashboardProfile");
 const User = require("../models/User");
 const College = require("../models/College");
+const { CAREER_INTERESTS, INTEREST_BY_ID, cleanInterestIds } = require("../utils/careerInterests");
 
 /** Helper: resolve greeting based on local hour */
 function getTimeGreeting() {
@@ -332,100 +333,38 @@ exports.globalSearch = async (req, res) => {
   }
 };
 
-/** POST /api/student-dashboard/onboarding */
-exports.saveStudentOnboarding = async (req, res) => {
-  try {
-    const userId = req.user._id;
-    const { curiosityAreas, currentGoals, step, completed } = req.body;
+/* ------------------------------------------------------------------ *
+ * First-login onboarding: the student must pick at least one career   *
+ * interest. Interests drive the careers suggested on the dashboard.   *
+ * ------------------------------------------------------------------ */
 
-    let profile = await StudentDashboardProfile.findOne({ userId });
-    if (!profile) {
-      profile = new StudentDashboardProfile({ userId });
-    }
-
-    if (Array.isArray(curiosityAreas)) {
-      profile.curiosityAreas = curiosityAreas.map((s) => String(s).trim());
-      if (profile.curiosityAreas.length > 0) {
-        profile.interests = Array.from(new Set([...(profile.interests || []), ...profile.curiosityAreas]));
-      }
-    }
-
-    if (Array.isArray(currentGoals)) {
-      profile.currentGoals = currentGoals.map((s) => String(s).trim());
-    }
-
-    if (typeof step === "number") {
-      profile.onboardingCurrentStep = step;
-    }
-
-    if (completed) {
-      profile.onboardingCompleted = true;
-      profile.onboardingSkipped = false;
-      profile.onboardingCurrentStep = 3;
-      await User.findByIdAndUpdate(userId, { isOnboarded: true });
-    }
-
-    await profile.save();
-
-    res.json({
-      success: true,
-      message: completed ? "Onboarding completed successfully!" : "Onboarding progress saved",
-      data: {
-        curiosityAreas: profile.curiosityAreas,
-        currentGoals: profile.currentGoals,
-        onboardingCompleted: profile.onboardingCompleted,
-        onboardingSkipped: profile.onboardingSkipped,
-        onboardingCurrentStep: profile.onboardingCurrentStep,
-      },
-    });
-  } catch (err) {
-    console.error("saveStudentOnboarding error:", err);
-    res.status(500).json({ success: false, message: "Unable to save your progress. Please try again." });
-  }
+const ONBOARDING_MSG = {
+  minOne: "Please choose at least one interest to continue.",
+  saveFailed: "Unable to save your interests. Please try again.",
 };
 
-/** POST /api/student-dashboard/onboarding/skip */
-exports.skipStudentOnboarding = async (req, res) => {
-  try {
-    const userId = req.user._id;
-    let profile = await StudentDashboardProfile.findOne({ userId });
-    if (!profile) {
-      profile = new StudentDashboardProfile({ userId });
-    }
-    profile.onboardingSkipped = true;
-    await profile.save();
-    await User.findByIdAndUpdate(userId, { isOnboarded: true });
+async function loadDashboardProfile(userId) {
+  let profile = await StudentDashboardProfile.findOne({ userId });
+  if (!profile) profile = await StudentDashboardProfile.create({ userId });
+  return profile;
+}
 
-    res.json({
-      success: true,
-      message: "Onboarding skipped. You can complete it anytime from your dashboard.",
-      data: {
-        onboardingCompleted: profile.onboardingCompleted,
-        onboardingSkipped: true,
-      },
-    });
-  } catch (err) {
-    console.error("skipStudentOnboarding error:", err);
-    res.status(500).json({ success: false, message: "Could not skip onboarding." });
-  }
+/** GET /api/student-dashboard/onboarding/interests — the interests a student can choose from */
+exports.getCareerInterestOptions = async (req, res) => {
+  res.json({ success: true, data: CAREER_INTERESTS, minSelection: 1 });
 };
 
 /** GET /api/student-dashboard/onboarding */
 exports.getStudentOnboarding = async (req, res) => {
   try {
-    const userId = req.user._id;
-    let profile = await StudentDashboardProfile.findOne({ userId });
-    if (!profile) {
-      profile = await StudentDashboardProfile.create({ userId });
-    }
+    const profile = await loadDashboardProfile((req.user._id || req.user.id));
     res.json({
       success: true,
       data: {
-        curiosityAreas: profile.curiosityAreas || [],
-        currentGoals: profile.currentGoals || [],
-        onboardingCompleted: !!profile.onboardingCompleted,
-        onboardingSkipped: !!profile.onboardingSkipped,
-        onboardingCurrentStep: profile.onboardingCurrentStep || 0,
+        interests: cleanInterestIds(profile.curiosityAreas),
+        onboardingCompleted: !!profile.onboardingCompleted && (await User.findById(req.user._id || req.user.id).select("isOnboarded").lean())?.isOnboarded === true,
+        options: CAREER_INTERESTS,
+        minSelection: 1,
       },
     });
   } catch (err) {
@@ -434,3 +373,38 @@ exports.getStudentOnboarding = async (req, res) => {
   }
 };
 
+/**
+ * POST /api/student-dashboard/onboarding { interests: string[] }
+ * Saves the student's interests (min 1) and completes onboarding. Also used later to update interests.
+ */
+exports.saveStudentOnboarding = async (req, res) => {
+  try {
+    const userId = (req.user._id || req.user.id);
+    const raw = Array.isArray(req.body?.interests) ? req.body.interests : req.body?.curiosityAreas;
+    const interests = cleanInterestIds(raw);
+    if (interests.length === 0) return res.status(400).json({ success: false, message: ONBOARDING_MSG.minOne });
+
+    const profile = await loadDashboardProfile(userId);
+    profile.curiosityAreas = interests;
+    profile.interests = interests.map((id) => INTEREST_BY_ID[id].label);
+    profile.onboardingCompleted = true;
+    profile.onboardingSkipped = false;
+    profile.onboardingCurrentStep = 2;
+    await profile.save();
+    await User.updateOne({ _id: userId }, { $set: { isOnboarded: true } });
+
+    res.json({
+      success: true,
+      message: "Your interests are saved. Let's explore careers that match them!",
+      data: { interests, onboardingCompleted: true },
+    });
+  } catch (err) {
+    console.error("saveStudentOnboarding error:", err);
+    res.status(500).json({ success: false, message: ONBOARDING_MSG.saveFailed });
+  }
+};
+
+/** POST /api/student-dashboard/onboarding/skip — interests are required, so onboarding cannot be skipped */
+exports.skipStudentOnboarding = async (req, res) => {
+  res.status(400).json({ success: false, message: ONBOARDING_MSG.minOne });
+};

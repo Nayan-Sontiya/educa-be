@@ -4,6 +4,18 @@ require("dotenv").config({ path: path.join(__dirname, "..", ".env"), override: t
 const mongoose = require("mongoose");
 const connectDB = require("../config/db");
 const CareerCatalog = require("../models/CareerCatalog");
+const MORE_CAREERS = require("./data/careerCatalogMore");
+const EXTRA_QUESTIONS = require("./data/careerQuestionsExtra");
+
+// Interest tags for the original careers (see utils/careerInterests.js).
+const INTEREST_TAGS = {
+  software_engineer: ["technology"],
+  ai_researcher: ["technology", "science"],
+  data_scientist: ["technology", "science", "finance"],
+  product_manager: ["business", "entrepreneurship", "technology"],
+  business_analyst: ["business", "finance"],
+  ux_designer: ["art_design", "technology"],
+};
 
 const SAMPLE_CAREERS = [
   {
@@ -247,7 +259,15 @@ async function seed() {
   await connectDB();
   console.log("Seeding career catalog...");
 
-  for (const c of SAMPLE_CAREERS) {
+  const all = [...SAMPLE_CAREERS.map((c) => ({
+      ...c,
+      interestTags: c.interestTags || INTEREST_TAGS[c.careerId] || [],
+      previewChallenge: c.previewChallenge && {
+        ...c.previewChallenge,
+        questions: [...(c.previewChallenge.questions || []).slice(0, 1), ...(EXTRA_QUESTIONS[c.careerId] || [])],
+      },
+    })), ...MORE_CAREERS];
+  for (const c of all) {
     await CareerCatalog.findOneAndUpdate(
       { careerId: c.careerId },
       c,

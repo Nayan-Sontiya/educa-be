@@ -10,6 +10,20 @@ const previewAttemptSchema = new mongoose.Schema(
   { _id: false }
 );
 
+/** Per-career exploration tasks: read the career info, take the knowledge check, rate interest. */
+const careerTaskSchema = new mongoose.Schema(
+  {
+    careerId: { type: String, required: true },
+    infoReadAt: { type: Date },
+    quizBestScore: { type: Number },
+    quizAttempts: { type: Number, default: 0 },
+    lastQuizAt: { type: Date },
+    interestRating: { type: Number, min: 1, max: 5 },
+    ratedAt: { type: Date },
+  },
+  { _id: false }
+);
+
 const studentCareerProfileSchema = new mongoose.Schema(
   {
     userId: {
@@ -23,14 +37,10 @@ const studentCareerProfileSchema = new mongoose.Schema(
     recentlyExploredCareerIds: [{ type: String, trim: true }],
     startedCareerJourneys: [{ type: String, trim: true }],
     previewAttempts: [previewAttemptSchema],
-    aiCareerInsights: {
-      text: {
-        type: String,
-        default:
-          "You have consistently demonstrated strong analytical thinking and enjoy solving technical challenges. Your recent activities suggest that careers involving technology and problem-solving may align well with your strengths.",
-      },
-      lastGeneratedAt: { type: Date, default: Date.now },
-    },
+    careerTasks: [careerTaskSchema],
+    /** The career the student chose to commit to after exploring it. */
+    lockedCareerId: { type: String, trim: true },
+    lockedAt: { type: Date },
   },
   { timestamps: true }
 );

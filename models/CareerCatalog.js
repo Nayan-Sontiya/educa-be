@@ -59,6 +59,8 @@ const careerCatalogSchema = new mongoose.Schema(
       required: true,
     },
     industries: [{ type: String }],
+    /** Interest ids from utils/careerInterests.js this career is suggested for. */
+    interestTags: { type: [String], default: [], index: true },
     relatedCareerIds: [{ type: String }],
     previewChallenge: {
       title: { type: String },
