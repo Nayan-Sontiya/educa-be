@@ -129,6 +129,7 @@ module.exports = {
   model: (name) => require(path.join(ROOT, "models", name)),
   baseUrl: () => baseUrl,
   serverLog: () => serverLog,
+  serverLog: () => serverLog,
   /** Wait until the server log matches (for fire-and-forget side effects like emails). */
   waitForLog: async (re, timeoutMs = 5000) => {
     const start = Date.now();

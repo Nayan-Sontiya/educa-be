@@ -2,7 +2,7 @@ const CareerCatalog = require("../../models/CareerCatalog");
 const StudentCareerProfile = require("../../models/StudentCareerProfile");
 
 const StudentDashboardProfile = require("../../models/StudentDashboardProfile");
-const { INTEREST_BY_ID, cleanInterestIds } = require("../../utils/careerInterests");
+const { interestLookup, cleanInterestIds } = require("../../services/careerInterestService");
 
 /*
  * Career discovery (first-login story):
@@ -28,10 +28,18 @@ async function loadCareerProfile(userId) {
   return profile;
 }
 
+/** The student's interest ids plus a label lookup (inactive interests still resolve for existing students). */
 async function studentInterests(userId) {
-  const p = await StudentDashboardProfile.findOne({ userId }).select("curiosityAreas").lean();
-  return cleanInterestIds(p?.curiosityAreas);
+  const [p, { byId }] = await Promise.all([
+    StudentDashboardProfile.findOne({ userId }).select("curiosityAreas").lean(),
+    interestLookup(),
+  ]);
+  const interests = cleanInterestIds(p?.curiosityAreas, byId);
+  interests.byId = byId;
+  return interests;
 }
+
+const interestLabel = (interests, id) => interests.byId?.[id]?.label || id;
 
 function taskFor(profile, careerId) {
   return (profile.careerTasks || []).find((t) => t.careerId === careerId) || null;
@@ -80,9 +88,9 @@ function summary(c, profile, interests) {
     category: c.category,
     shortDescription: c.shortDescription,
     streamRequirements: c.streamRequirements,
-    matchedInterests: matched.map((id) => INTEREST_BY_ID[id].label),
+    matchedInterests: matched.map((id) => interestLabel(interests, id)),
     matchReason: matched.length
-      ? `Suggested because you chose ${matched.map((id) => INTEREST_BY_ID[id].label).join(" and ")}.`
+      ? `Suggested because you chose ${matched.map((id) => interestLabel(interests, id)).join(" and ")}.`
       : "Another career you might like to explore.",
     isLocked: profile.lockedCareerId === c.careerId,
     progress,
@@ -123,7 +131,7 @@ function guideMessage(name, interests, lockedTitle, suggestions) {
   if (lockedTitle) return `Great choice, ${first}! You've locked ${lockedTitle}. Keep exploring other careers in Explore Careers — you can change your choice anytime.`;
   const anyStarted = suggestions.some((s) => s.progress.tasksDone > 0);
   if (anyStarted) return `Nice progress, ${first}! Open Explore Careers to finish your career tasks, then lock the one that feels right.`;
-  const labels = interests.map((id) => INTEREST_BY_ID[id].label);
+  const labels = interests.map((id) => interestLabel(interests, id));
   return `Hi ${first}! Based on your interest in ${labels.slice(0, 2).join(" and ")}${labels.length > 2 ? " and more" : ""}, I've picked careers for you. Tap Explore Careers to start discovering them.`;
 }
 
@@ -146,7 +154,7 @@ exports.getCareerFitDashboard = async (req, res) => {
     res.json({
       success: true,
       data: {
-        interests: interests.map((id) => ({ id, label: INTEREST_BY_ID[id].label, icon: INTEREST_BY_ID[id].icon })),
+        interests: interests.map((id) => ({ id, label: interestLabel(interests, id), icon: interests.byId[id].icon })),
         lockedCareer: locked,
         suggested,
         others,

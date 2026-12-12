@@ -1,13 +1,21 @@
 // scripts/seedCareerCatalog.js
+// Seeds starter career content: interests, professions and careers.
+// By default only missing items are added, so super-admin edits are kept.
+// `node scripts/seedCareerCatalog.js --overwrite` resets seeded items to the starter content.
 const path = require("path");
 require("dotenv").config({ path: path.join(__dirname, "..", ".env"), override: true });
 const mongoose = require("mongoose");
 const connectDB = require("../config/db");
 const CareerCatalog = require("../models/CareerCatalog");
+const CareerInterest = require("../models/CareerInterest");
+const Profession = require("../models/Profession");
+const IndustryExpert = require("../models/IndustryExpert");
+const STARTER_INTERESTS = require("./data/careerInterests");
+const { PROFESSIONS, CAREER_PROFESSIONS } = require("./data/professions");
 const MORE_CAREERS = require("./data/careerCatalogMore");
 const EXTRA_QUESTIONS = require("./data/careerQuestionsExtra");
 
-// Interest tags for the original careers (see utils/careerInterests.js).
+// Interest tags for the original careers (CareerInterest ids, see scripts/data/careerInterests.js).
 const INTEREST_TAGS = {
   software_engineer: ["technology"],
   ai_researcher: ["technology", "science"],
@@ -255,9 +263,40 @@ const SAMPLE_CAREERS = [
   },
 ];
 
+const OVERWRITE = process.argv.includes("--overwrite");
+
+/** Insert if missing; replace only with --overwrite. */
+async function upsert(Model, filter, doc) {
+  const update = OVERWRITE ? { $set: doc } : { $setOnInsert: doc };
+  const r = await Model.updateOne(filter, update, { upsert: true, runValidators: true });
+  return r.upsertedCount ? "added" : OVERWRITE ? "updated" : "kept";
+}
+
+/** Experts registered before professions existed: map their typed industry to a profession. */
+const INDUSTRY_HINTS = [
+  [/artificial intelligence|\bai\b|machine learning|data/i, "ai_data_science"],
+  [/cyber|security/i, "cyber_security"],
+  [/software|technology|tech|it\b|developer|engineering/i, "software_development"],
+  [/design|ux|ui/i, "design_creative"],
+  [/finance|account|bank/i, "finance_accounting"],
+  [/medic|health|doctor/i, "medicine_healthcare"],
+  [/law|legal/i, "law_legal"],
+  [/media|journal/i, "media_journalism"],
+  [/teach|educat/i, "education_teaching"],
+];
+
 async function seed() {
   await connectDB();
-  console.log("Seeding career catalog...");
+  console.log(`Seeding career content${OVERWRITE ? " (overwrite)" : ""}...`);
+
+  for (const [order, i] of STARTER_INTERESTS.entries()) {
+    const r = await upsert(CareerInterest, { interestId: i.id }, { interestId: i.id, label: i.label, icon: i.icon, description: i.description, order, isActive: true });
+    console.log(`Interest ${i.id}: ${r}`);
+  }
+  for (const [order, p] of PROFESSIONS.entries()) {
+    const r = await upsert(Profession, { professionId: p.id }, { professionId: p.id, name: p.name, description: p.description, order, isActive: true });
+    console.log(`Profession ${p.id}: ${r}`);
+  }
 
   const all = [...SAMPLE_CAREERS.map((c) => ({
       ...c,
@@ -266,17 +305,23 @@ async function seed() {
         ...c.previewChallenge,
         questions: [...(c.previewChallenge.questions || []).slice(0, 1), ...(EXTRA_QUESTIONS[c.careerId] || [])],
       },
-    })), ...MORE_CAREERS];
+    })), ...MORE_CAREERS].map((c) => ({ ...c, professionIds: CAREER_PROFESSIONS[c.careerId] || [] }));
   for (const c of all) {
-    await CareerCatalog.findOneAndUpdate(
-      { careerId: c.careerId },
-      c,
-      { upsert: true, new: true }
-    );
-    console.log(`Seeded career: ${c.careerId} (${c.title})`);
+    const r = await upsert(CareerCatalog, { careerId: c.careerId }, c);
+    // Careers seeded before professions existed get their links without touching other fields.
+    await CareerCatalog.updateOne({ careerId: c.careerId, $or: [{ professionIds: { $exists: false } }, { professionIds: { $size: 0 } }] }, { $set: { professionIds: c.professionIds } });
+    console.log(`Career ${c.careerId} (${c.title}): ${r}`);
   }
 
-  console.log("Done seeding career catalog!");
+  const names = Object.fromEntries(PROFESSIONS.map((p) => [p.id, p.name]));
+  for (const e of await IndustryExpert.find({ $or: [{ professionId: null }, { professionId: "" }] }).select("industry primaryExpertise").lean()) {
+    const hint = INDUSTRY_HINTS.find(([re]) => re.test(`${e.industry} ${e.primaryExpertise}`));
+    if (!hint) continue;
+    await IndustryExpert.updateOne({ _id: e._id }, { $set: { professionId: hint[1] } });
+    console.log(`Expert ${e._id}: profession set to ${names[hint[1]]}`);
+  }
+
+  console.log("Done seeding career content!");
   process.exit(0);
 }
 

@@ -1,5 +1,5 @@
 // scripts/data/careerCatalogMore.js
-// Careers added so every interest in utils/careerInterests.js has suggestions.
+// Careers added so every starter interest (scripts/data/careerInterests.js) has suggestions.
 // Each has a short knowledge check (previewChallenge) used to test genuine interest.
 
 const q = (questionIndex, questionText, options, correctAnswerIndex, explanation) => ({

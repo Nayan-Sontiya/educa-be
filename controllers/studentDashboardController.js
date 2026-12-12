@@ -1,7 +1,7 @@
 const StudentDashboardProfile = require("../models/StudentDashboardProfile");
 const User = require("../models/User");
 const College = require("../models/College");
-const { CAREER_INTERESTS, INTEREST_BY_ID, cleanInterestIds } = require("../utils/careerInterests");
+const { activeInterestOptions, interestLookup, cleanInterestIds } = require("../services/careerInterestService");
 
 /** Helper: resolve greeting based on local hour */
 function getTimeGreeting() {
@@ -351,19 +351,28 @@ async function loadDashboardProfile(userId) {
 
 /** GET /api/student-dashboard/onboarding/interests — the interests a student can choose from */
 exports.getCareerInterestOptions = async (req, res) => {
-  res.json({ success: true, data: CAREER_INTERESTS, minSelection: 1 });
+  try {
+    res.json({ success: true, data: await activeInterestOptions(), minSelection: 1 });
+  } catch (err) {
+    console.error("getCareerInterestOptions error:", err);
+    res.status(500).json({ success: false, message: "Could not load interests." });
+  }
 };
 
 /** GET /api/student-dashboard/onboarding */
 exports.getStudentOnboarding = async (req, res) => {
   try {
-    const profile = await loadDashboardProfile((req.user._id || req.user.id));
+    const [profile, { byId }, options] = await Promise.all([
+      loadDashboardProfile(req.user._id || req.user.id),
+      interestLookup(),
+      activeInterestOptions(),
+    ]);
     res.json({
       success: true,
       data: {
-        interests: cleanInterestIds(profile.curiosityAreas),
+        interests: cleanInterestIds(profile.curiosityAreas, byId),
         onboardingCompleted: !!profile.onboardingCompleted && (await User.findById(req.user._id || req.user.id).select("isOnboarded").lean())?.isOnboarded === true,
-        options: CAREER_INTERESTS,
+        options,
         minSelection: 1,
       },
     });
@@ -381,12 +390,13 @@ exports.saveStudentOnboarding = async (req, res) => {
   try {
     const userId = (req.user._id || req.user.id);
     const raw = Array.isArray(req.body?.interests) ? req.body.interests : req.body?.curiosityAreas;
-    const interests = cleanInterestIds(raw);
+    const { byId, activeIds } = await interestLookup();
+    const interests = cleanInterestIds(raw, activeIds);
     if (interests.length === 0) return res.status(400).json({ success: false, message: ONBOARDING_MSG.minOne });
 
     const profile = await loadDashboardProfile(userId);
     profile.curiosityAreas = interests;
-    profile.interests = interests.map((id) => INTEREST_BY_ID[id].label);
+    profile.interests = interests.map((id) => byId[id].label);
     profile.onboardingCompleted = true;
     profile.onboardingSkipped = false;
     profile.onboardingCurrentStep = 2;

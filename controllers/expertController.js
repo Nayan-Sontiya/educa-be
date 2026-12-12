@@ -1,5 +1,6 @@
 const IndustryExpert = require("../models/IndustryExpert");
 const User = require("../models/User");
+const Profession = require("../models/Profession");
 const bcrypt = require("bcryptjs");
 const { findUserByEmail, normalizeEmail } = require("../utils/emailUniqueness");
 
@@ -32,7 +33,8 @@ exports.registerExpert = async (req, res) => {
       profilePhoto,
       jobTitle,
       company,
-      industry,
+      industry: typedIndustry,
+      professionId,
       primaryExpertise,
       yearsOfExperience,
       bio,
@@ -40,6 +42,16 @@ exports.registerExpert = async (req, res) => {
       websiteUrl,
       acceptTerms,
     } = req.body || {};
+
+    // Profession comes from the super-admin list; older app versions still send a typed industry.
+    let profession = null;
+    if (professionId) {
+      profession = await Profession.findOne({ professionId: String(professionId).trim(), isActive: true }).lean();
+      if (!profession) {
+        return res.status(400).json({ success: false, message: "Please choose a valid profession." });
+      }
+    }
+    const industry = profession ? profession.name : typedIndustry;
 
     // 1. Mandatory Fields Check
     if (
@@ -153,6 +165,7 @@ exports.registerExpert = async (req, res) => {
       jobTitle: String(jobTitle).trim(),
       company: String(company).trim(),
       industry: String(industry).trim(),
+      professionId: profession ? profession.professionId : undefined,
       primaryExpertise: String(primaryExpertise).trim(),
       yearsOfExperience: Number(yearsOfExperience),
       bio: String(bio).trim(),
@@ -256,6 +269,28 @@ exports.updateExpertStatusAdmin = async (req, res) => {
   } catch (err) {
     console.error("updateExpertStatusAdmin error:", err);
     res.status(500).json({ success: false, message: "Could not update expert status." });
+  }
+};
+
+/** PUT /api/experts/admin/:id/profession { professionId } - Super Admin sets or fixes an expert's profession */
+exports.updateExpertProfessionAdmin = async (req, res) => {
+  try {
+    const profession = await Profession.findOne({ professionId: String(req.body?.professionId || "").trim() }).lean();
+    if (!profession) {
+      return res.status(400).json({ success: false, message: "Please choose a valid profession." });
+    }
+    const expert = await IndustryExpert.findByIdAndUpdate(
+      req.params.id,
+      { $set: { professionId: profession.professionId, industry: profession.name } },
+      { new: true }
+    );
+    if (!expert) {
+      return res.status(404).json({ success: false, message: "Expert profile not found." });
+    }
+    res.json({ success: true, data: expert, message: `Profession set to ${profession.name}.` });
+  } catch (err) {
+    console.error("updateExpertProfessionAdmin error:", err);
+    res.status(500).json({ success: false, message: "Could not update expert profession." });
   }
 };
 

@@ -6,6 +6,7 @@ const {
   registerExpert,
   getAllExpertsAdmin,
   updateExpertStatusAdmin,
+  updateExpertProfessionAdmin,
   getExpertMeProfile,
   updateExpertOnboarding,
   forgotPasswordExpert,
@@ -22,5 +23,6 @@ router.put("/me/onboarding", protect, roleCheck(["industry_expert"]), updateExpe
 // Super Admin management endpoints
 router.get("/admin", protect, roleCheck(["admin"]), getAllExpertsAdmin);
 router.put("/admin/:id/status", protect, roleCheck(["admin"]), updateExpertStatusAdmin);
+router.put("/admin/:id/profession", protect, roleCheck(["admin"]), updateExpertProfessionAdmin);
 
 module.exports = router;

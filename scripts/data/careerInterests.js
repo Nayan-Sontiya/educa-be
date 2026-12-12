@@ -1,8 +1,8 @@
-// utils/careerInterests.js
-// Interests a student picks on first login. Career suggestions are matched on these ids
-// (CareerCatalog.interestTags), so add an interest here only together with careers tagged for it.
+// scripts/data/careerInterests.js
+// Starter interests seeded into the CareerInterest collection. After seeding, super admin manages them.
+// `id` is permanent: careers (CareerCatalog.interestTags) and students (curiosityAreas) link by it.
 
-const CAREER_INTERESTS = [
+module.exports = [
   { id: "technology", label: "Technology & Coding", icon: "laptop", description: "Apps, software, AI and how computers work" },
   { id: "science", label: "Science & Research", icon: "flask-outline", description: "Experiments, discoveries and solving how things work" },
   { id: "healthcare", label: "Medicine & Healthcare", icon: "stethoscope", description: "Helping people stay healthy and recover" },
@@ -16,14 +16,3 @@ const CAREER_INTERESTS = [
   { id: "sports", label: "Sports & Fitness", icon: "run", description: "Games, training, fitness and performance" },
   { id: "environment", label: "Environment & Agriculture", icon: "sprout-outline", description: "Nature, climate, farming and sustainability" },
 ];
-
-const INTEREST_IDS = new Set(CAREER_INTERESTS.map((i) => i.id));
-const INTEREST_BY_ID = Object.fromEntries(CAREER_INTERESTS.map((i) => [i.id, i]));
-
-/** Keep only known interest ids (deduplicated, original order). */
-function cleanInterestIds(list) {
-  if (!Array.isArray(list)) return [];
-  return [...new Set(list.map((v) => String(v).trim()).filter((v) => INTEREST_IDS.has(v)))];
-}
-
-module.exports = { CAREER_INTERESTS, INTEREST_IDS, INTEREST_BY_ID, cleanInterestIds };

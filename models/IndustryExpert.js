@@ -60,6 +60,13 @@ const industryExpertSchema = new mongoose.Schema(
       required: [true, "Current Company is required"],
       trim: true,
     },
+    /** Profession picked from the super-admin list (Profession.professionId). Links the expert's posts to careers. */
+    professionId: {
+      type: String,
+      trim: true,
+      index: true,
+    },
+    /** Display text; set to the profession name when professionId is chosen. */
     industry: {
       type: String,
       required: [true, "Industry is required"],

@@ -84,7 +84,7 @@ const userSchema = new mongoose.Schema(
     },
     role: {
       type: String,
-      enum: ["admin", "teacher", "counselor", "school_admin", "parent", "student", "college_admin"],
+      enum: ["admin", "teacher", "counselor", "school_admin", "parent", "student", "college_admin", "industry_expert"],
       default: "teacher",
     },
     /** Platform super admin can block sign-in and API access */

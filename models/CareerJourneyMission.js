@@ -30,8 +30,16 @@ const careerJourneyMissionSchema = new mongoose.Schema(
       required: true,
       default: 1,
     },
+    /** questions = auto-checked quiz, task = student marks done with a note, project = student submits a link/text. */
+    type: {
+      type: String,
+      enum: ["questions", "task", "project"],
+      default: "questions",
+      index: true,
+    },
     stage: {
       type: String,
+      enum: ["Foundation", "Explorer", "Builder"],
       required: true,
       default: "Foundation",
     },
@@ -46,8 +54,11 @@ const careerJourneyMissionSchema = new mongoose.Schema(
     },
     whyItMatters: {
       type: String,
-      required: true,
+      default: "",
     },
+    /** Steps for a task or project (one per line in the admin form). */
+    instructions: [{ type: String }],
+    points: { type: Number, default: 20, min: 0 },
     estimatedMinutes: {
       type: Number,
       default: 30,
@@ -68,6 +79,11 @@ const careerJourneyMissionSchema = new mongoose.Schema(
       title: { type: String },
       description: { type: String },
       projectType: { type: String, default: "Small Project" },
+    },
+    /** Who wrote it: UtthanAI (super admin / seed) now, industry experts later. */
+    createdBy: {
+      kind: { type: String, enum: ["platform", "expert"], default: "platform" },
+      userId: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     },
     isActive: {
       type: Boolean,

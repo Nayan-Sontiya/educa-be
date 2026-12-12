@@ -59,8 +59,10 @@ const careerCatalogSchema = new mongoose.Schema(
       required: true,
     },
     industries: [{ type: String }],
-    /** Interest ids from utils/careerInterests.js this career is suggested for. */
+    /** CareerInterest ids this career is suggested for. */
     interestTags: { type: [String], default: [], index: true },
+    /** Profession ids linked to this career: posts by experts in these professions reach its students. */
+    professionIds: { type: [String], default: [], index: true },
     relatedCareerIds: [{ type: String }],
     previewChallenge: {
       title: { type: String },
