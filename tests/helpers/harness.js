@@ -1,7 +1,7 @@
 // tests/helpers/harness.js
 // Boots an in-memory MongoDB + the real API server (server.js) for end-to-end tests.
 const path = require("path");
-const { spawn, execFileSync } = require("child_process");
+const { spawn, execFile } = require("child_process");
 const net = require("net");
 const jwt = require("jsonwebtoken");
 const mongoose = require("mongoose");
@@ -40,12 +40,18 @@ async function waitForServer(url, timeoutMs = 90000) {
   throw new Error(`API server did not start in time.\n${serverLog}`);
 }
 
-/** Run a seed script (they call process.exit) against the test DB. */
+/**
+ * Run a seed script (they call process.exit) against the test DB.
+ * Asynchronous on purpose: a blocking execFileSync stops this process from draining the
+ * in-memory mongod's log pipe, and once that pipe fills mongod stops accepting connections.
+ */
 function runSeed(script, env) {
-  execFileSync(process.execPath, ["-r", PRELOAD, path.join(ROOT, "scripts", script)], {
-    cwd: ROOT,
-    env,
-    stdio: "pipe",
+  return new Promise((resolve, reject) => {
+    execFile(process.execPath, ["-r", PRELOAD, path.join(ROOT, "scripts", script)], { cwd: ROOT, env, maxBuffer: 20 * 1024 * 1024 }, (err, stdout, stderr) =>
+      err ? reject(new Error(`Seed ${script} failed:
+${stdout}
+${stderr}`)) : resolve()
+    );
   });
 }
 
@@ -58,7 +64,7 @@ async function start({ seeds = [] } = {}) {
     TEST_API_PORT: String(port),
   };
 
-  for (const s of seeds) runSeed(s, env);
+  for (const s of seeds) await runSeed(s, env);
 
   server = spawn(process.execPath, ["-r", PRELOAD, path.join(ROOT, "server.js")], {
     cwd: ROOT,

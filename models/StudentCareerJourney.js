@@ -1,15 +1,28 @@
 // models/StudentCareerJourney.js
+// A student's progress through the Career Journey of one career (the career they locked).
+// Locking another career starts or resumes that career's journey; this one is kept.
 const mongoose = require("mongoose");
 
-const skillProgressSchema = new mongoose.Schema(
+const itemProgressSchema = new mongoose.Schema(
   {
-    skillName: { type: String, required: true },
-    level: {
-      type: String,
-      enum: ["Beginner", "Developing", "Proficient", "Advanced"],
-      default: "Beginner",
+    missionId: { type: String, required: true },
+    type: { type: String, enum: ["questions", "task", "project"], required: true },
+    /** done = passed quiz / task marked done / project submitted */
+    status: { type: String, enum: ["in_progress", "done"], default: "in_progress" },
+    attempts: { type: Number, default: 0 },
+    bestScore: { type: Number, min: 0, max: 100 },
+    lastScore: { type: Number, min: 0, max: 100 },
+    /** Task: what the student did or learned. */
+    note: { type: String, trim: true, maxlength: 2000 },
+    /** Project: link and/or description. Experts can review submissions later. */
+    submission: {
+      link: { type: String, trim: true, maxlength: 500 },
+      text: { type: String, trim: true, maxlength: 4000 },
+      submittedAt: { type: Date },
+      reviewStatus: { type: String, enum: ["not_reviewed", "reviewed"], default: "not_reviewed" },
     },
-    points: { type: Number, default: 10 },
+    pointsEarned: { type: Number, default: 0 },
+    completedAt: { type: Date },
   },
   { _id: false }
 );
@@ -24,91 +37,19 @@ const badgeSchema = new mongoose.Schema(
   { _id: false }
 );
 
-const portfolioProjectSchema = new mongoose.Schema(
-  {
-    projectId: { type: String, required: true },
-    title: { type: String, required: true },
-    description: { type: String },
-    projectType: { type: String, default: "Portfolio Project" },
-    completedAt: { type: Date, default: Date.now },
-  },
-  { _id: false }
-);
-
-const milestoneSchema = new mongoose.Schema(
-  {
-    id: { type: String, required: true },
-    title: { type: String, required: true },
-    description: { type: String },
-    unlockedAt: { type: Date, default: Date.now },
-  },
-  { _id: false }
-);
-
 const studentCareerJourneySchema = new mongoose.Schema(
   {
-    userId: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "User",
-      required: true,
-      index: true,
-    },
-    careerId: {
-      type: String,
-      required: true,
-      index: true,
-    },
-    status: {
-      type: String,
-      enum: ["active", "paused", "completed"],
-      default: "active",
-    },
-    currentMissionId: {
-      type: String,
-      default: "se_mission_1",
-    },
-    completedMissionIds: [{ type: String }],
-    journeyProgressPercent: {
-      type: Number,
-      default: 0,
-      min: 0,
-      max: 100,
-    },
-    dailyTask: {
-      title: { type: String, default: "Complete today's 15-minute logic challenge." },
-      isCompleted: { type: Boolean, default: false },
-      date: { type: String },
-    },
-    weeklyGoals: [
-      {
-        title: { type: String, required: true },
-        isCompleted: { type: Boolean, default: false },
-      },
-    ],
-    skillsProgress: [skillProgressSchema],
-    earnedBadges: [badgeSchema],
-    portfolioProjects: [portfolioProjectSchema],
-    milestones: [milestoneSchema],
-    weeklyReflection: {
-      text: {
-        type: String,
-        default:
-          "This week you completed three missions and strengthened your problem-solving skills. You also showed excellent persistence by improving your project after receiving feedback. Next week, let's build your first interactive application.",
-      },
-      lastGeneratedAt: { type: Date, default: Date.now },
-    },
-    aiCoachMessage: {
-      type: String,
-      default:
-        "Great work starting your journey! Focus on solving one challenge at a time. Remember, consistency matters far more than speed.",
-    },
+    userId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, index: true },
+    careerId: { type: String, required: true, index: true },
+    startedAt: { type: Date, default: Date.now },
+    lastActivityAt: { type: Date, default: Date.now },
+    items: { type: [itemProgressSchema], default: [] },
+    totalPoints: { type: Number, default: 0 },
+    earnedBadges: { type: [badgeSchema], default: [] },
   },
   { timestamps: true }
 );
 
 studentCareerJourneySchema.index({ userId: 1, careerId: 1 }, { unique: true });
 
-module.exports = mongoose.model(
-  "StudentCareerJourney",
-  studentCareerJourneySchema
-);
+module.exports = mongoose.model("StudentCareerJourney", studentCareerJourneySchema);

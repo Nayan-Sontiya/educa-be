@@ -5,7 +5,7 @@ const ExpertSessionBooking = require("../models/ExpertSessionBooking");
 /** GET /api/experts/dashboard/overview - Expert Workspace Overview */
 exports.getExpertDashboardOverview = async (req, res) => {
   try {
-    const userId = req.user._id;
+    const userId = req.user._id || req.user.id; // JWT payload carries `id`
     let expert = await IndustryExpert.findOne({ userId });
 
     if (!expert) {
@@ -74,7 +74,7 @@ exports.getExpertDashboardOverview = async (req, res) => {
 /** PUT /api/experts/dashboard/profile - Update full expert profile */
 exports.updateExpertProfileFull = async (req, res) => {
   try {
-    const userId = req.user._id;
+    const userId = req.user._id || req.user.id; // JWT payload carries `id`
     const expert = await IndustryExpert.findOne({ userId });
 
     if (!expert) {
@@ -139,7 +139,7 @@ exports.updateExpertProfileFull = async (req, res) => {
 /** GET /api/experts/dashboard/posts - Expert Posts */
 exports.getExpertPosts = async (req, res) => {
   try {
-    const userId = req.user._id;
+    const userId = req.user._id || req.user.id; // JWT payload carries `id`
     const expert = await IndustryExpert.findOne({ userId });
 
     if (!expert) {
@@ -162,7 +162,7 @@ exports.getExpertPosts = async (req, res) => {
 /** POST /api/experts/dashboard/posts - Create Post */
 exports.createExpertPost = async (req, res) => {
   try {
-    const userId = req.user._id;
+    const userId = req.user._id || req.user.id; // JWT payload carries `id`
     const expert = await IndustryExpert.findOne({ userId });
 
     if (!expert) {
@@ -199,7 +199,7 @@ exports.createExpertPost = async (req, res) => {
 exports.deleteExpertPost = async (req, res) => {
   try {
     const { id } = req.params;
-    const userId = req.user._id;
+    const userId = req.user._id || req.user.id; // JWT payload carries `id`
     const expert = await IndustryExpert.findOne({ userId });
 
     if (!expert) {
@@ -218,7 +218,7 @@ exports.deleteExpertPost = async (req, res) => {
 /** GET /api/experts/dashboard/sessions - Session Bookings */
 exports.getSessionBookings = async (req, res) => {
   try {
-    const userId = req.user._id;
+    const userId = req.user._id || req.user.id; // JWT payload carries `id`
     const expert = await IndustryExpert.findOne({ userId });
 
     if (!expert) {
@@ -242,7 +242,7 @@ exports.updateBookingStatus = async (req, res) => {
   try {
     const { id } = req.params;
     const { status } = req.body || {}; // "accepted" | "rejected" | "completed"
-    const userId = req.user._id;
+    const userId = req.user._id || req.user.id; // JWT payload carries `id`
 
     const expert = await IndustryExpert.findOne({ userId });
     if (!expert) {
@@ -271,7 +271,7 @@ exports.updateBookingStatus = async (req, res) => {
 /** GET /api/experts/dashboard/earnings - Earnings & Financials */
 exports.getExpertEarnings = async (req, res) => {
   try {
-    const userId = req.user._id;
+    const userId = req.user._id || req.user.id; // JWT payload carries `id`
     const expert = await IndustryExpert.findOne({ userId });
 
     if (!expert) {

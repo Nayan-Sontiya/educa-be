@@ -128,7 +128,7 @@ function publicCareer(c) {
 
 function guideMessage(name, interests, lockedTitle, suggestions) {
   const first = (name || "").split(" ")[0] || "there";
-  if (lockedTitle) return `Great choice, ${first}! You've locked ${lockedTitle}. Keep exploring other careers in Explore Careers — you can change your choice anytime.`;
+  if (lockedTitle) return `Great choice, ${first}! You've locked ${lockedTitle}. Open Career Journey for tasks and expert news — you can still explore other careers anytime.`;
   const anyStarted = suggestions.some((s) => s.progress.tasksDone > 0);
   if (anyStarted) return `Nice progress, ${first}! Open Explore Careers to finish your career tasks, then lock the one that feels right.`;
   const labels = interests.map((id) => interestLabel(interests, id));
