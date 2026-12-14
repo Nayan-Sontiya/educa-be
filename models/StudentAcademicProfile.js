@@ -1,44 +1,27 @@
 // models/StudentAcademicProfile.js
+// The student's class and stream (asked once in Streams Info) and the route they chose per career.
 const mongoose = require("mongoose");
+const { CLASS_LEVELS, STUDENT_STREAM_IDS } = require("../utils/streams");
 
 const studentAcademicProfileSchema = new mongoose.Schema(
   {
-    userId: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "User",
-      required: true,
-      unique: true,
-      index: true,
-    },
-    currentAcademicLevel: {
-      type: String,
-      default: "Class 10",
-      enum: ["Below Class 10", "Class 10", "Class 11 Science", "Class 11 Commerce", "Class 11 Arts", "Class 12 Science", "Class 12 Commerce", "Class 12 Arts", "College Student"],
-    },
-    targetCareerId: {
-      type: String,
-      default: "software_engineer",
-    },
-    savedPathwayIds: [{ type: String, trim: true }],
-    confirmedPathwayId: {
-      type: String,
-    },
-    confirmedAt: {
-      type: Date,
-    },
-    aiAcademicGuidance: {
-      text: {
-        type: String,
-        default:
-          "Based on your interest in software development, strong logical reasoning, and preference for practical learning, Science (PCM) with JEE preparation is one strong pathway. However, if you prefer a more application-oriented route, a diploma followed by lateral entry into engineering is another option worth considering.",
+    userId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, unique: true, index: true },
+    classLevel: { type: String, enum: CLASS_LEVELS.map((c) => c.id) },
+    /** Set only for Class 11 and above. */
+    stream: { type: String, enum: STUDENT_STREAM_IDS },
+    /** "My path": one chosen route per career, kept when the student locks another career. */
+    myRoutes: [
+      {
+        _id: false,
+        careerId: { type: String, required: true },
+        routeId: { type: String, required: true },
+        chosenAt: { type: Date, default: Date.now },
       },
-      lastGeneratedAt: { type: Date, default: Date.now },
-    },
+    ],
+    /** Text version of class + stream, read by the colleges, counsellors and experts screens. */
+    currentAcademicLevel: { type: String },
   },
   { timestamps: true }
 );
 
-module.exports = mongoose.model(
-  "StudentAcademicProfile",
-  studentAcademicProfileSchema
-);
+module.exports = mongoose.model("StudentAcademicProfile", studentAcademicProfileSchema);

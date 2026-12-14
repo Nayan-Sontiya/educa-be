@@ -1,0 +1,43 @@
+// scripts/data/pathExams.js — entrance exams shared by the career paths.
+// No fees, cut-offs or dates on purpose: they change every year, so students are sent to the official site.
+// A blank website means the site changes yearly or differs by state/college.
+// id: [name, purpose, who can apply, when to start preparing, official website]
+const EXAMS = {
+  jee_main: ["JEE Main", "Admission to B.Tech in NITs, IIITs and many other colleges, and the first step to JEE Advanced", "Class 12 with Physics and Maths, plus Chemistry or another approved subject", "Class 11", "https://jeemain.nta.nic.in"],
+  jee_adv: ["JEE Advanced", "Admission to the IITs", "Top rankers of JEE Main", "Class 11", "https://jeeadv.ac.in"],
+  state_engg: ["State engineering exam (CET)", "Admission to engineering colleges in your state", "Class 12 with Physics, Chemistry and Maths; some states use JEE Main or Class 12 marks instead", "Class 11", ""],
+  lateral: ["Lateral entry (LEET)", "Direct entry to the second year of B.E./B.Tech after a diploma", "3-year engineering diploma holders; the name and rules differ by state", "Final year of diploma", ""],
+  cuet_ug: ["CUET (UG)", "Admission to bachelor's degrees in central and many other universities", "Class 12 in any stream; each course lists the subjects it needs", "Class 12", "https://cuet.nta.nic.in"],
+  neet_ug: ["NEET (UG)", "Admission to MBBS, BDS, AYUSH and some other medical courses", "Class 12 with Physics, Chemistry, Biology and English", "Class 11", "https://neet.nta.nic.in"],
+  iat: ["IISER Aptitude Test (IAT)", "Admission to the IISERs for science degrees with research", "Class 12 science stream", "Class 11", "https://www.iiseradmission.in"],
+  nest: ["NEST", "Admission to the integrated M.Sc. at NISER and UM-DAE CEBS", "Class 12 science stream", "Class 11", "https://www.nestexam.in"],
+  iitm_bs: ["IIT Madras BS qualifier", "Entry to the online BS degrees of IIT Madras, such as Data Science", "Class 12 in any stream, with Maths and English in Class 10", "Any time after Class 12", "https://study.iitm.ac.in/ds"],
+  isi: ["ISI Admission Test", "Admission to statistics and maths degrees at the Indian Statistical Institute", "Class 12 with Maths and English", "Class 11", "https://www.isical.ac.in"],
+  nimcet: ["NIMCET", "Admission to MCA in the NITs", "Bachelor's degree with Maths or Statistics at the required level", "Second year of college", "https://nimcet.admissions.nic.in"],
+  gate: ["GATE", "Admission to M.Tech and some PhD programmes, and some public sector jobs", "Third year onwards of an engineering or science degree", "Third year of college", ""],
+  jam: ["IIT JAM", "Admission to M.Sc. programmes in IITs and IISc", "Bachelor's degree with the right subject", "Second year of college", ""],
+  ugc_net: ["UGC NET", "Eligibility for assistant professor posts and research fellowships", "Master's degree in the subject", "First year of your master's", "https://ugcnet.nta.ac.in"],
+  cat: ["CAT", "Admission to MBA programmes in IIMs and many other colleges", "Bachelor's degree in any subject", "Final year of college", "https://iimcat.ac.in"],
+  ipmat: ["IPMAT", "Admission to 5-year management programmes after Class 12 in some IIMs", "Class 12 in any stream; check each IIM's rules", "Class 11", ""],
+  clat: ["CLAT", "Admission to 5-year law degrees in most National Law Universities", "Class 12 in any stream", "Class 11", "https://consortiumofnlus.ac.in"],
+  ailet: ["AILET", "Admission to National Law University, Delhi", "Class 12 in any stream", "Class 11", "https://nationallawuniversitydelhi.in"],
+  aibe: ["All India Bar Examination (AIBE)", "Certificate needed to practise law in courts", "Law graduates enrolled with a State Bar Council", "Final year of law", "https://www.allindiabarexamination.com"],
+  uceed: ["UCEED", "Admission to Bachelor of Design in IITs and some other colleges", "Class 12 in any stream", "Class 11", "https://www.uceed.iitb.ac.in"],
+  nid: ["NID DAT", "Admission to design degrees at the National Institutes of Design", "Class 12 in any stream", "Class 11", "https://admissions.nid.edu"],
+  nift: ["NIFT Entrance Exam", "Admission to design and fashion communication degrees at NIFT", "Class 12 in any stream", "Class 11", "https://www.nift.ac.in"],
+  bfa: ["BFA aptitude / portfolio test", "Admission to fine arts and applied art degrees", "Class 12 in any stream; the test differs by college", "Class 11", ""],
+  ca_found: ["CA Foundation", "First exam of the Chartered Accountancy course", "Register after Class 10, write the exam after Class 12, any stream", "Class 11 or 12", "https://www.icai.org"],
+  ca_inter: ["CA Intermediate", "Second exam of the CA course, followed by practical training", "Foundation passed, or graduates with the required marks", "Right after Foundation or graduation", "https://www.icai.org"],
+  ca_final: ["CA Final", "Last exam to become a Chartered Accountant", "Intermediate passed and practical training done as per ICAI rules", "During practical training", "https://www.icai.org"],
+  cma_found: ["CMA Foundation", "First exam of the Cost and Management Accountancy course", "Class 12 in any stream", "Class 12", "https://icmai.in"],
+  upsc_cse: ["UPSC Civil Services Exam", "Selection for IAS, IPS, IFS and other central services", "Bachelor's degree in any subject; age limits apply", "First or second year of college", "https://upsc.gov.in"],
+  state_psc: ["State PSC Exam", "Selection for state services such as Deputy Collector", "Bachelor's degree in any subject; rules differ by state", "Second year of college", ""],
+  ncet: ["NCET", "Admission to the 4-year integrated B.A./B.Sc./B.Com. B.Ed. (ITEP)", "Class 12 in any stream", "Class 12", "https://www.nta.ac.in"],
+  bed_cet: ["B.Ed entrance exam", "Admission to the 2-year B.Ed", "Bachelor's degree; the exam differs by state and university", "Final year of college", ""],
+  ctet: ["CTET / State TET", "Eligibility to teach Classes 1 to 8 in government schools", "Teaching qualification such as B.Ed or D.El.Ed", "During your teaching course", "https://ctet.nic.in"],
+  icar_pg: ["ICAR AIEEA (PG)", "Admission to master's degrees in agricultural universities", "Bachelor's degree in agriculture or a related field", "Third year of college", "https://icar.org.in"],
+  sports_pt: ["Sports / physical education fitness test", "Admission to B.P.Ed, B.P.E.S. and sports science degrees", "Class 12 in any stream; the test differs by university", "Class 11", ""],
+  journalism: ["University journalism entrance", "Admission to journalism and mass communication degrees", "Class 12 in any stream; many universities use CUET, others their own test", "Class 12", ""],
+  iimc: ["IIMC admission", "Postgraduate journalism courses at the Indian Institute of Mass Communication", "Bachelor's degree in any subject", "Final year of college", "https://iimc.gov.in"],
+};
+module.exports = EXAMS;

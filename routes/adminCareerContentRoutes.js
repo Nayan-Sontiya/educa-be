@@ -20,6 +20,7 @@ router.post("/careers", c.createCareer);
 router.get("/careers/:careerId", c.getCareer);
 router.put("/careers/:careerId", c.updateCareer);
 router.put("/careers/:careerId/explore-questions", c.updateExploreQuestions);
+router.put("/careers/:careerId/path", c.updateCareerPath);
 router.get("/careers/:careerId/journey", c.listJourneyItems);
 router.post("/careers/:careerId/journey", c.createJourneyItem);
 

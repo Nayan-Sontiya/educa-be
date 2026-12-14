@@ -1,76 +1,71 @@
-const mongoose = require("mongoose");
 // models/AcademicPathwayCatalog.js
+// Streams Info for one career: which stream fits, the routes to reach it, entrance exams,
+// future options and what to do now. Edited by super admin (career editor → Streams & Path).
+const mongoose = require("mongoose");
+const { STREAM_IDS } = require("../utils/streams");
 
-const streamSchema = new mongoose.Schema(
+const streamFitSchema = new mongoose.Schema(
   {
-    streamName: { type: String, required: true },
-    isPrimary: { type: Boolean, default: true },
-    reason: { type: String, required: true },
+    streamId: { type: String, enum: STREAM_IDS, required: true },
+    fit: { type: String, enum: ["best", "possible", "difficult"], required: true },
+    reason: { type: String, required: true, trim: true },
   },
   { _id: false }
 );
 
-const pathwayOptionSchema = new mongoose.Schema(
+const stepSchema = new mongoose.Schema(
+  { title: { type: String, required: true, trim: true }, detail: { type: String, default: "", trim: true } },
+  { _id: false }
+);
+
+const routeSchema = new mongoose.Schema(
   {
-    pathwayId: { type: String, required: true },
-    title: { type: String, required: true },
-    overview: { type: String, required: true },
-    advantages: [{ type: String }],
+    /** Permanent: students save a route as "My path" by this id. */
+    routeId: { type: String, required: true },
+    title: { type: String, required: true, trim: true },
+    summary: { type: String, default: "", trim: true },
+    duration: { type: String, default: "", trim: true },
+    startsAfter: { type: String, enum: ["class_10", "class_12"], default: "class_12" },
+    /** Streams that can normally take this route. */
+    openTo: [{ type: String, enum: STREAM_IDS }],
+    isPopular: { type: Boolean, default: false },
+    steps: [stepSchema],
+    examIds: [{ type: String }],
+    pros: [{ type: String }],
     challenges: [{ type: String }],
-    timeCommitment: { type: String },
-    costRange: { type: String },
-    idealStudentProfile: { type: String },
-    suitableLearningStyle: { type: String },
-    difficulty: { type: String, default: "Moderate" },
   },
   { _id: false }
 );
 
-const entranceExamSchema = new mongoose.Schema(
+const examSchema = new mongoose.Schema(
   {
     examId: { type: String, required: true },
-    examName: { type: String, required: true },
-    purpose: { type: String, required: true },
-    eligibility: { type: String, required: true },
-    prepStage: { type: String, required: true },
-  },
-  { _id: false }
-);
-
-const timelineStepSchema = new mongoose.Schema(
-  {
-    stage: { type: String, required: true },
-    title: { type: String, required: true },
-    description: { type: String, required: true },
+    name: { type: String, required: true, trim: true },
+    purpose: { type: String, required: true, trim: true },
+    eligibility: { type: String, default: "", trim: true },
+    prepareFrom: { type: String, default: "", trim: true },
+    website: { type: String, default: "", trim: true },
   },
   { _id: false }
 );
 
 const academicPathwayCatalogSchema = new mongoose.Schema(
   {
-    careerId: {
-      type: String,
-      required: true,
-      unique: true,
-      index: true,
-    },
-    careerTitle: {
-      type: String,
-      required: true,
-    },
-    recommendedStreams: [streamSchema],
-    pathways: [pathwayOptionSchema],
-    entranceExams: [entranceExamSchema],
-    timeline: [timelineStepSchema],
-    isActive: {
-      type: Boolean,
-      default: true,
+    careerId: { type: String, required: true, unique: true, index: true },
+    keySubjects: [{ type: String }],
+    streams: [streamFitSchema],
+    routes: [routeSchema],
+    exams: [examSchema],
+    jobRoles: [stepSchema],
+    higherStudies: [{ type: String }],
+    nextSteps: {
+      early: [{ type: String }],
+      class_10: [{ type: String }],
+      senior: [{ type: String }],
+      after_12: [{ type: String }],
     },
   },
   { timestamps: true }
 );
 
-module.exports = mongoose.model(
-  "AcademicPathwayCatalog",
-  academicPathwayCatalogSchema
-);
+module.exports = mongoose.model("AcademicPathwayCatalog", academicPathwayCatalogSchema);

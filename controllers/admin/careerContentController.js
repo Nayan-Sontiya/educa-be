@@ -7,7 +7,9 @@ const CareerInterest = require("../../models/CareerInterest");
 const Profession = require("../../models/Profession");
 const CareerCatalog = require("../../models/CareerCatalog");
 const CareerJourneyMission = require("../../models/CareerJourneyMission");
+const AcademicPathwayCatalog = require("../../models/AcademicPathwayCatalog");
 const StudentCareerProfile = require("../../models/StudentCareerProfile");
+const { STREAMS, STREAM_IDS, PHASES } = require("../../utils/streams");
 const StudentDashboardProfile = require("../../models/StudentDashboardProfile");
 const IndustryExpert = require("../../models/IndustryExpert");
 
@@ -223,11 +225,13 @@ exports.listCareers = async (req, res) => {
       const re = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
       query.$or = [{ title: re }, { careerId: re }, { category: re }];
     }
-    const [careers, journeyCounts, lockCounts] = await Promise.all([
+    const [careers, journeyCounts, lockCounts, paths] = await Promise.all([
       CareerCatalog.find(query).select("careerId title category shortDescription interestTags professionIds isActive previewChallenge.questions updatedAt").sort({ title: 1 }).lean(),
       CareerJourneyMission.aggregate([{ $group: { _id: "$careerId", n: { $sum: 1 } } }]),
       StudentCareerProfile.aggregate([{ $match: { lockedCareerId: { $nin: [null, ""] } } }, { $group: { _id: "$lockedCareerId", n: { $sum: 1 } } }]),
+      AcademicPathwayCatalog.aggregate([{ $project: { careerId: 1, n: { $size: { $ifNull: ["$routes", []] } } } }]),
     ]);
+    const routeCounts = Object.fromEntries(paths.map((x) => [x.careerId, x.n]));
     const journey = Object.fromEntries(journeyCounts.map((x) => [x._id, x.n]));
     const locks = Object.fromEntries(lockCounts.map((x) => [x._id, x.n]));
     res.json({
@@ -236,6 +240,7 @@ exports.listCareers = async (req, res) => {
         ...c,
         exploreQuestionCount: previewChallenge?.questions?.length || 0,
         journeyItemCount: journey[c.careerId] || 0,
+        routeCount: routeCounts[c.careerId] || 0,
         lockedStudentCount: locks[c.careerId] || 0,
       })),
     });
@@ -249,8 +254,11 @@ exports.getCareer = async (req, res) => {
   try {
     const career = await CareerCatalog.findOne({ careerId: req.params.careerId }).lean();
     if (!career) return res.status(404).json({ success: false, message: "Career not found." });
-    const journeyItems = await CareerJourneyMission.find({ careerId: career.careerId }).sort({ order: 1 }).lean();
-    res.json({ success: true, data: { career, journeyItems } });
+    const [journeyItems, path] = await Promise.all([
+      CareerJourneyMission.find({ careerId: career.careerId }).sort({ order: 1 }).lean(),
+      AcademicPathwayCatalog.findOne({ careerId: career.careerId }).lean(),
+    ]);
+    res.json({ success: true, data: { career, journeyItems, path, streamOptions: STREAMS.map(({ id, label }) => ({ id, label })) } });
   } catch (err) {
     fail(res, err, "Could not load career.");
   }
@@ -294,6 +302,95 @@ exports.updateExploreQuestions = async (req, res) => {
     res.json({ success: true, data: doc.previewChallenge, message: "Explore Careers questions saved." });
   } catch (err) {
     fail(res, err, "Could not save questions.");
+  }
+};
+
+/* ------------------------------------------------------------ Streams & Path */
+
+const FITS = ["best", "possible", "difficult"];
+const list = (v) => (Array.isArray(v) ? v : []);
+
+/** Keeps existing ids (students save routes by id); new rows get an id from their name. */
+function withIds(rows, key, nameOf) {
+  const used = new Set(rows.map((r) => str(r?.[key])).filter(Boolean));
+  if (used.size !== rows.filter((r) => str(r?.[key])).length) throw new BadRequest("Two rows have the same id. Please reload and try again.");
+  return rows.map((r) => {
+    let id = str(r?.[key]);
+    if (!id) {
+      const base = slugify(nameOf(r)) || key;
+      id = base;
+      for (let n = 2; used.has(id); n++) id = `${base}_${n}`;
+      used.add(id);
+    }
+    return { ...r, [key]: id };
+  });
+}
+
+function pathFields(body) {
+  const streams = list(body.streams).map((s) => {
+    if (!STREAM_IDS.includes(s?.streamId)) throw new BadRequest("Unknown stream.");
+    const label = STREAMS.find((x) => x.id === s.streamId).label;
+    if (!FITS.includes(s.fit)) throw new BadRequest(`${label}: choose how well it fits.`);
+    if (!str(s.reason)) throw new BadRequest(`${label}: enter the reason.`);
+    return { streamId: s.streamId, fit: s.fit, reason: str(s.reason) };
+  });
+  if (!streams.length) throw new BadRequest("Add at least one stream.");
+  if (new Set(streams.map((s) => s.streamId)).size !== streams.length) throw new BadRequest("Each stream can be added only once.");
+
+  const exams = withIds(list(body.exams), "examId", (e) => e?.name).map((e, i) => {
+    const name = str(e.name);
+    if (!name) throw new BadRequest(`Exam ${i + 1}: enter the name.`);
+    if (!str(e.purpose)) throw new BadRequest(`${name}: enter what it is for.`);
+    const website = str(e.website);
+    if (website && !/^https?:\/\/\S+\.\S+$/i.test(website)) throw new BadRequest(`${name}: the website must start with http:// or https://.`);
+    return { examId: e.examId, name, purpose: str(e.purpose), eligibility: str(e.eligibility), prepareFrom: str(e.prepareFrom), website };
+  });
+  const examIds = new Set(exams.map((e) => e.examId));
+
+  const steps = (v) => list(v).map((x) => ({ title: str(x?.title), detail: str(x?.detail) })).filter((x) => x.title);
+  const routes = withIds(list(body.routes), "routeId", (r) => r?.title).map((r, i) => {
+    const title = str(r.title);
+    if (!title) throw new BadRequest(`Route ${i + 1}: enter the title.`);
+    const openTo = [...new Set(strList(r.openTo))];
+    if (!openTo.length || openTo.some((s) => !STREAM_IDS.includes(s))) throw new BadRequest(`${title}: choose which streams can take it.`);
+    const clean = steps(r.steps);
+    if (!clean.length) throw new BadRequest(`${title}: add at least one step.`);
+    return {
+      routeId: r.routeId,
+      title,
+      summary: str(r.summary),
+      duration: str(r.duration),
+      startsAfter: r.startsAfter === "class_10" ? "class_10" : "class_12",
+      openTo,
+      isPopular: r.isPopular === true,
+      steps: clean,
+      examIds: strList(r.examIds).filter((id) => examIds.has(id)),
+      pros: strList(r.pros),
+      challenges: strList(r.challenges),
+    };
+  });
+  if (!routes.length) throw new BadRequest("Add at least one route.");
+
+  return {
+    keySubjects: strList(body.keySubjects),
+    streams,
+    routes,
+    exams,
+    jobRoles: steps(body.jobRoles),
+    higherStudies: strList(body.higherStudies),
+    nextSteps: Object.fromEntries(PHASES.map((p) => [p, strList(body.nextSteps?.[p])])),
+  };
+}
+
+/** PUT /api/admin/career-content/careers/:careerId/path — replaces the career's Streams & Path content */
+exports.updateCareerPath = async (req, res) => {
+  try {
+    const { careerId } = req.params;
+    if (!(await CareerCatalog.exists({ careerId }))) return res.status(404).json({ success: false, message: "Career not found." });
+    const doc = await AcademicPathwayCatalog.findOneAndUpdate({ careerId }, { $set: pathFields(req.body || {}) }, { new: true, upsert: true, runValidators: true });
+    res.json({ success: true, data: doc, message: "Streams & Path saved." });
+  } catch (err) {
+    fail(res, err, "Could not save Streams & Path.");
   }
 };
 
