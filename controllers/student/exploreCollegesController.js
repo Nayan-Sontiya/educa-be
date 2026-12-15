@@ -1,214 +1,271 @@
+// controllers/student/exploreCollegesController.js
+// Explore Colleges (student): colleges suggested for the locked career, search across all colleges
+// (name, location, course) and college details. Only colleges verified by the super admin are shown.
+// The link between a career and a college is the course: career routes list courses
+// (AcademicPathwayCatalog.routes.courseIds) and colleges list the courses they offer.
 const College = require("../../models/College");
 const CollegePost = require("../../models/CollegePost");
-const StudentCollegeInteractions = require("../../models/StudentCollegeInteractions");
+const AcademicPathwayCatalog = require("../../models/AcademicPathwayCatalog");
 const StudentAcademicProfile = require("../../models/StudentAcademicProfile");
+const StudentCareerProfile = require("../../models/StudentCareerProfile");
+const CareerCatalog = require("../../models/CareerCatalog");
+const { COURSES, COURSE_BY_ID, courseName } = require("../../utils/courses");
+const { CLASS_BY_ID, eligibleStreams } = require("../../utils/streams");
 
-/** GET /api/explore-colleges/dashboard */
-exports.getExploreDashboard = async (req, res) => {
+const VISIBLE = { verificationStatus: "Verified" };
+const PAGE_SIZE = 20;
+const SUGGEST_LIMIT = 30;
+const MSG = {
+  noLock: "Lock a career in Explore Careers to see colleges suggested for it.",
+  noCourses: "We haven't linked courses to this career yet. You can still search all colleges.",
+};
+
+const uid = (req) => req.user._id || req.user.id;
+const str = (v) => (typeof v === "string" ? v.trim() : "");
+const escapeRe = (v) => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const exact = (v) => new RegExp(`^${escapeRe(v)}$`, "i");
+function fail(res, err, message) {
+  console.error(message, err);
+  return res.status(500).json({ success: false, message });
+}
+
+/**
+ * Courses that lead to the student's locked career, each with a rank (lower = more relevant):
+ * 0 = their "My path" route, 1 = popular route open to them, 2 = other route open to them,
+ * 3 = route that usually needs another stream.
+ */
+async function careerCourses(userId) {
+  const lock = await StudentCareerProfile.findOne({ userId }).select("lockedCareerId").lean();
+  if (!lock?.lockedCareerId) return null;
+  const career = await CareerCatalog.findOne({ careerId: lock.lockedCareerId, isActive: true }).select("careerId title").lean();
+  if (!career) return null;
+  const [path, academic] = await Promise.all([
+    AcademicPathwayCatalog.findOne({ careerId: career.careerId }).select("routes").lean(),
+    StudentAcademicProfile.findOne({ userId }).select("classLevel stream myRoutes").lean(),
+  ]);
+  const myRouteId = academic?.myRoutes?.find((r) => r.careerId === career.careerId)?.routeId || null;
+  const cls = CLASS_BY_ID[academic?.classLevel];
+  const mine = cls?.asksStream ? eligibleStreams(academic?.stream) : [];
+
+  const rank = new Map();
+  let myRoute = null;
+  for (const r of path?.routes || []) {
+    let n;
+    if (r.routeId === myRouteId) {
+      n = 0;
+      myRoute = { routeId: r.routeId, title: r.title };
+    } else if (mine.length && !r.openTo.some((s) => mine.includes(s))) n = 3;
+    else n = r.isPopular ? 1 : 2;
+    for (const id of r.courseIds || []) if (!rank.has(id) || rank.get(id) > n) rank.set(id, n);
+  }
+  return { career, myRoute, rank };
+}
+
+/** Short card for lists. `rank` (optional) marks the courses that match the locked career. */
+function card(c, rank) {
+  const offered = (c.courses || []).filter((x) => x.courseId);
+  const matched = rank ? offered.filter((x) => rank.has(x.courseId)).sort((a, b) => rank.get(a.courseId) - rank.get(b.courseId)) : [];
+  const forMyPath = matched.filter((x) => rank.get(x.courseId) === 0);
+  let reason = "";
+  if (forMyPath.length) reason = `Your path: ${forMyPath.map((x) => courseName(x.courseId)).join(", ")}`;
+  else if (matched.length) reason = `Offers ${matched.slice(0, 2).map((x) => courseName(x.courseId)).join(", ")}${matched.length > 2 ? ` +${matched.length - 2} more` : ""}`;
+  return {
+    _id: c._id,
+    name: c.name,
+    city: c.city,
+    state: c.state,
+    collegeType: c.collegeType || null,
+    accreditation: c.accreditation || "",
+    yearEstablished: c.yearEstablished || "",
+    logo: c.logo || "",
+    coverImage: c.coverImage || c.media?.galleryPhotos?.[0] || "",
+    courseCount: (c.courses || []).length,
+    placementRatePercent: c.placements?.placementRatePercent ?? null,
+    avgPackage: c.placements?.avgPackage || "",
+    matchedCourses: matched.map((x) => ({ id: x.courseId, name: courseName(x.courseId), forMyPath: rank.get(x.courseId) === 0 })),
+    bestRank: matched.length ? rank.get(matched[0].courseId) : 9,
+    bestCount: matched.length ? matched.filter((x) => rank.get(x.courseId) === rank.get(matched[0].courseId)).length : 0,
+    reason,
+  };
+}
+const publicCard = ({ bestRank, bestCount, ...rest }) => rest;
+const LIST_FIELDS = "name city state collegeType accreditation yearEstablished logo coverImage media.galleryPhotos courses.courseId placements.placementRatePercent placements.avgPackage";
+
+/** GET /api/explore-colleges/suggested — colleges for the locked career, most relevant first */
+exports.getSuggested = async (req, res) => {
   try {
-    const userId = req.user._id;
-
-    let interactions = await StudentCollegeInteractions.findOne({ userId });
-    if (!interactions) {
-      interactions = await StudentCollegeInteractions.create({ userId });
+    const info = await careerCourses(uid(req));
+    if (!info) return res.json({ success: true, data: { hasLockedCareer: false, message: MSG.noLock, colleges: [], courses: [] } });
+    const { career, myRoute, rank } = info;
+    const courses = [...rank.entries()].sort((a, b) => a[1] - b[1]).map(([id, n]) => ({ id, name: courseName(id), forMyPath: n === 0 }));
+    if (!rank.size) {
+      return res.json({ success: true, data: { hasLockedCareer: true, career, myRoute, courses, colleges: [], total: 0, message: MSG.noCourses } });
     }
-
-    const academicProfile = await StudentAcademicProfile.findOne({ userId });
-    const level = academicProfile?.currentAcademicLevel || "Class 12 Science";
-
-    // Fetch approved colleges
-    const approvedColleges = await College.find({
-      verificationStatus: { $in: ["Verified", "Approved", "Pending"] }, // Include seeded & verified
-    }).sort({ createdAt: -1 });
-
-    // Calculate AI Match Scores & Reasoning for each college
-    const recommendedColleges = approvedColleges.map((c) => {
-      let matchScore = 85;
-      let reason = `Based on your goal of pursuing ${c.name}, your selected stream, and preferred location in ${c.state}, this institution offers accredited degree programs and strong industry exposure.`;
-
-      if (c.accreditation && c.accreditation.includes("A+")) matchScore += 8;
-      if (c.placements && c.placements.placementRatePercent > 80) matchScore += 5;
-
-      return {
-        _id: c._id,
-        name: c.name,
-        officialEmail: c.officialEmail,
-        phone: c.phone,
-        city: c.city,
-        state: c.state,
-        logo: c.logo,
-        coverImage: c.coverImage,
-        accreditation: c.accreditation || "NAAC Accredited",
-        coursesCount: c.courses ? c.courses.length : 4,
-        startingFee: c.courses && c.courses[0] ? c.courses[0].feePerYear : "₹1,20,000 / Year",
-        aiMatchScore: Math.min(99, matchScore),
-        aiReason: reason,
-        placementRatePercent: c.placements?.placementRatePercent || 85,
-        avgPackage: c.placements?.avgPackage || "₹7.5 LPA",
-      };
-    });
-
-    let stageNote = "";
-    if (level === "Below Class 10" || level === "Class 10") {
-      stageNote = "Based on your chosen pathway, explore polytechnic diploma colleges and vocational institutes matching your career goals.";
-    } else if (level.includes("Class 11")) {
-      stageNote = "Begin exploring colleges early to understand eligibility, entrance exam thresholds, and admission timelines.";
-    } else {
-      stageNote = "Explore degree colleges aligned with your career goals, entrance scores, budget preferences, and placement records.";
-    }
-
-    // Populate Dream, Target, Safe, Saved
-    const dreamColleges = approvedColleges.filter((c) => interactions.dreamCollegeIds.includes(c._id));
-    const targetColleges = approvedColleges.filter((c) => interactions.targetCollegeIds.includes(c._id));
-    const safeColleges = approvedColleges.filter((c) => interactions.safeCollegeIds.includes(c._id));
-    const savedColleges = approvedColleges.filter((c) => interactions.savedCollegeIds.includes(c._id));
-
+    const found = await College.find({ ...VISIBLE, "courses.courseId": { $in: [...rank.keys()] } }).select(LIST_FIELDS).lean();
+    const cards = found
+      .map((c) => card(c, rank))
+      .sort((a, b) => a.bestRank - b.bestRank || b.bestCount - a.bestCount || b.matchedCourses.length - a.matchedCourses.length || (b.placementRatePercent || 0) - (a.placementRatePercent || 0) || a.name.localeCompare(b.name));
     res.json({
       success: true,
       data: {
-        academicLevel: level,
-        stageNote,
-        recommendedColleges,
-        dreamColleges,
-        targetColleges,
-        safeColleges,
-        savedColleges,
-        categorizedIds: {
-          dream: interactions.dreamCollegeIds,
-          target: interactions.targetCollegeIds,
-          safe: interactions.safeCollegeIds,
-          saved: interactions.savedCollegeIds,
-        },
+        hasLockedCareer: true,
+        career,
+        myRoute,
+        courses,
+        total: cards.length,
+        colleges: cards.slice(0, SUGGEST_LIMIT).map(publicCard),
+        message: cards.length ? "" : `No colleges offering these courses have joined yet. Try searching all colleges.`,
       },
     });
   } catch (err) {
-    console.error("getExploreDashboard error:", err);
-    res.status(500).json({ success: false, message: "Unable to load colleges. Please try again." });
+    fail(res, err, "Unable to load suggested colleges. Please try again.");
   }
 };
 
-/** GET /api/explore-colleges/browse */
-exports.browseColleges = async (req, res) => {
+/** GET /api/explore-colleges/search?q=&state=&city=&courseId=&page= — all verified colleges */
+exports.searchColleges = async (req, res) => {
   try {
-    const { state, city, search, sort } = req.query || {};
-    const query = {};
+    const q = str(req.query.q);
+    const state = str(req.query.state);
+    const city = str(req.query.city);
+    const courseId = str(req.query.courseId);
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    if (courseId && !COURSE_BY_ID[courseId]) return res.status(400).json({ success: false, message: "Unknown course." });
 
-    if (state && state !== "All") query.state = new RegExp(state.trim(), "i");
-    if (city && city !== "All") query.city = new RegExp(city.trim(), "i");
-
-    if (search) {
-      const regex = new RegExp(search.trim(), "i");
-      query.$or = [{ name: regex }, { city: regex }, { state: regex }, { accreditation: regex }];
+    const query = { ...VISIBLE };
+    if (q) {
+      const re = new RegExp(escapeRe(q), "i");
+      query.$or = [{ name: re }, { city: re }, { state: re }];
     }
+    if (state) query.state = exact(state);
+    if (city) query.city = exact(city);
+    if (courseId) query["courses.courseId"] = courseId;
 
-    let colleges = await College.find(query).sort({ createdAt: -1 });
-
+    const [total, found, info] = await Promise.all([
+      College.countDocuments(query),
+      College.find(query).select(LIST_FIELDS).sort({ name: 1 }).skip((page - 1) * PAGE_SIZE).limit(PAGE_SIZE).lean(),
+      careerCourses(uid(req)),
+    ]);
     res.json({
       success: true,
-      count: colleges.length,
-      data: colleges,
+      data: {
+        colleges: found.map((c) => publicCard(card(c, info?.rank))),
+        total,
+        page,
+        hasMore: page * PAGE_SIZE < total,
+      },
     });
   } catch (err) {
-    console.error("browseColleges error:", err);
-    res.status(500).json({ success: false, message: "Could not browse colleges." });
+    fail(res, err, "Could not search colleges. Please try again.");
   }
 };
 
-/** POST /api/explore-colleges/toggle-category */
-exports.toggleCollegeCategory = async (req, res) => {
+/** GET /api/explore-colleges/filters — states (with cities) and courses that verified colleges have */
+exports.getFilters = async (req, res) => {
   try {
-    const userId = req.user._id;
-    const { collegeId, category } = req.body; // category: "dream" | "target" | "safe" | "saved"
-
-    let interactions = await StudentCollegeInteractions.findOne({ userId });
-    if (!interactions) {
-      interactions = new StudentCollegeInteractions({ userId });
+    const [places, courseCounts] = await Promise.all([
+      College.aggregate([{ $match: VISIBLE }, { $group: { _id: { state: "$state", city: "$city" }, n: { $sum: 1 } } }]),
+      College.aggregate([{ $match: VISIBLE }, { $unwind: "$courses" }, { $match: { "courses.courseId": { $ne: null } } }, { $group: { _id: "$courses.courseId", colleges: { $addToSet: "$_id" } } }]),
+    ]);
+    const byState = new Map();
+    for (const { _id, n } of places) {
+      const key = _id.state.trim();
+      const s = byState.get(key) || { state: key, count: 0, cities: new Set() };
+      s.count += n;
+      s.cities.add(_id.city.trim());
+      byState.set(key, s);
     }
-
-    let fieldName = "savedCollegeIds";
-    if (category === "dream") fieldName = "dreamCollegeIds";
-    else if (category === "target") fieldName = "targetCollegeIds";
-    else if (category === "safe") fieldName = "safeCollegeIds";
-
-    const array = interactions[fieldName];
-    const idx = array.indexOf(collegeId);
-    let isAdded = false;
-
-    if (idx >= 0) {
-      array.splice(idx, 1);
-      isAdded = false;
-    } else {
-      array.push(collegeId);
-      isAdded = true;
-    }
-
-    await interactions.save();
-
+    const counts = Object.fromEntries(courseCounts.map((x) => [x._id, x.colleges.length]));
     res.json({
       success: true,
-      isAdded,
-      message: isAdded ? `College added to ${category.toUpperCase()} list!` : `College removed from ${category.toUpperCase()} list.`,
+      data: {
+        states: [...byState.values()].sort((a, b) => a.state.localeCompare(b.state)).map((s) => ({ ...s, cities: [...s.cities].sort() })),
+        courses: COURSES.filter((c) => counts[c.id]).map((c) => ({ id: c.id, name: c.name, group: c.group, count: counts[c.id] })),
+      },
     });
   } catch (err) {
-    console.error("toggleCollegeCategory error:", err);
-    res.status(500).json({ success: false, message: "Could not update college category." });
+    fail(res, err, "Could not load filters.");
   }
 };
 
-/** GET /api/explore-colleges/compare?collegeIds=c1,c2,c3 */
-exports.compareColleges = async (req, res) => {
-  try {
-    const rawIds = String(req.query.collegeIds || "").split(",").map((s) => s.trim()).filter(Boolean);
-    const collegeIds = rawIds.slice(0, 5);
-
-    const colleges = await College.find({ _id: { $in: collegeIds } });
-
-    res.json({
-      success: true,
-      count: colleges.length,
-      data: colleges,
-    });
-  } catch (err) {
-    console.error("compareColleges error:", err);
-    res.status(500).json({ success: false, message: "Could not compare colleges." });
-  }
-};
-
-/** GET /api/explore-colleges/detail/:collegeId */
-exports.getPublicCollegeDetailWithFeed = async (req, res) => {
+/** GET /api/explore-colleges/:collegeId — full details of a verified college */
+exports.getCollegeDetail = async (req, res) => {
   try {
     const { collegeId } = req.params;
-    const userId = req.user?._id;
-
-    const college = await College.findById(collegeId).select("-createdBy -reviewNote -rejectionReason");
-    if (!college) {
-      return res.status(404).json({ success: false, message: "College not found" });
-    }
-
-    // Record recently viewed
-    if (userId) {
-      let interactions = await StudentCollegeInteractions.findOne({ userId });
-      if (interactions) {
-        const idx = interactions.recentlyViewedCollegeIds.indexOf(collegeId);
-        if (idx >= 0) interactions.recentlyViewedCollegeIds.splice(idx, 1);
-        interactions.recentlyViewedCollegeIds.unshift(collegeId);
-        if (interactions.recentlyViewedCollegeIds.length > 10) interactions.recentlyViewedCollegeIds.pop();
-        await interactions.save();
-      }
-    }
-
-    // Fetch published community feed posts for this college
-    const communityPosts = await CollegePost.find({ collegeId, status: "published" }).sort({ publishedAt: -1, createdAt: -1 });
+    if (!/^[a-f0-9]{24}$/i.test(collegeId)) return res.status(404).json({ success: false, message: "College not found." });
+    const c = await College.findOne({ _id: collegeId, ...VISIBLE }).lean();
+    if (!c) return res.status(404).json({ success: false, message: "College not found." });
+    const [info, posts] = await Promise.all([
+      careerCourses(uid(req)),
+      CollegePost.find({ collegeId: c._id, status: "published" }).sort({ publishedAt: -1, createdAt: -1 }).limit(10).lean(),
+    ]);
+    const rank = info?.rank;
+    const courses = (c.courses || [])
+      .map((x) => ({
+        courseId: x.courseId || null,
+        name: x.courseId ? courseName(x.courseId) : x.name,
+        level: x.courseId ? COURSE_BY_ID[x.courseId].level : null,
+        department: x.department || "",
+        duration: x.duration || "",
+        eligibility: x.eligibility || "",
+        admissionProcess: x.admissionProcess || "",
+        seats: x.intakeCapacity ?? null,
+        feePerYear: x.feePerYear || "",
+        matchesCareer: !!(rank && x.courseId && rank.has(x.courseId)),
+        forMyPath: !!(rank && x.courseId && rank.get(x.courseId) === 0),
+      }))
+      .sort((a, b) => Number(b.forMyPath) - Number(a.forMyPath) || Number(b.matchesCareer) - Number(a.matchesCareer));
+    const photos = [...new Set([c.coverImage, ...(c.media?.galleryPhotos || []), ...(c.campusInfo?.campusPhotos || [])].filter(Boolean))];
 
     res.json({
       success: true,
       data: {
-        college,
-        communityPosts,
+        college: {
+          _id: c._id,
+          name: c.name,
+          city: c.city,
+          state: c.state,
+          address: c.address || "",
+          collegeType: c.collegeType || null,
+          accreditation: c.accreditation || "",
+          yearEstablished: c.yearEstablished || "",
+          website: c.website || "",
+          phone: c.phone || "",
+          email: c.officialEmail || "",
+          logo: c.logo || "",
+          photos,
+          about: c.about || "",
+          vision: c.vision || "",
+          mission: c.mission || "",
+          courses,
+          fees: {
+            hostelFeePerYear: c.feeDetails?.hostelFeePerYear || "",
+            scholarshipInfo: c.feeDetails?.scholarshipInfo || "",
+            otherCharges: c.feeDetails?.otherCharges || "",
+          },
+          campus: {
+            facilities: c.campusInfo?.facilities || [],
+            libraryInfo: c.campusInfo?.libraryInfo || "",
+            labsInfo: c.campusInfo?.labsInfo || "",
+            hostelInfo: c.campusInfo?.hostelInfo || "",
+            sportsFacilities: c.campusInfo?.sportsFacilities || "",
+          },
+          placements: {
+            placementRatePercent: c.placements?.placementRatePercent ?? null,
+            avgPackage: c.placements?.avgPackage || "",
+            highestPackage: c.placements?.highestPackage || "",
+            topRecruiters: c.placements?.topRecruiters || [],
+            internshipDetails: c.placements?.internshipDetails || "",
+          },
+          brochureUrl: c.media?.brochurePdfUrl || "",
+          videoUrl: c.media?.videoUrls?.[0] || "",
+        },
+        career: info ? { careerId: info.career.careerId, title: info.career.title } : null,
+        matchCount: courses.filter((x) => x.matchesCareer).length,
+        posts: posts.map((p) => ({ _id: p._id, title: p.title, description: p.description, category: p.category, image: p.images?.[0] || "", publishedAt: p.publishedAt || p.createdAt })),
       },
     });
   } catch (err) {
-    console.error("getPublicCollegeDetailWithFeed error:", err);
-    res.status(500).json({ success: false, message: "Could not fetch college details." });
+    fail(res, err, "Could not load college details.");
   }
 };

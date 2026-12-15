@@ -3,6 +3,7 @@
 // future options and what to do now. Edited by super admin (career editor → Streams & Path).
 const mongoose = require("mongoose");
 const { STREAM_IDS } = require("../utils/streams");
+const { COURSE_IDS } = require("../utils/courses");
 
 const streamFitSchema = new mongoose.Schema(
   {
@@ -31,6 +32,8 @@ const routeSchema = new mongoose.Schema(
     isPopular: { type: Boolean, default: false },
     steps: [stepSchema],
     examIds: [{ type: String }],
+    /** Courses (utils/courses.js) that lead here; Explore Colleges suggests colleges offering them. */
+    courseIds: [{ type: String, enum: COURSE_IDS }],
     pros: [{ type: String }],
     challenges: [{ type: String }],
   },

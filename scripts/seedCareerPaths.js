@@ -1,7 +1,8 @@
 // scripts/seedCareerPaths.js
 // Seeds Streams Info (which stream, routes, exams, future options) for every career.
 // By default only missing careers are added, so super-admin edits are kept; `--overwrite` resets them.
-// Demo pathways in the old format (before Streams Info) are removed.
+// Demo pathways in the old format (before Streams Info) are removed. Routes of kept careers that have
+// no course links yet get them from data/routeCourses.js.
 const path = require("path");
 require("dotenv").config({ path: path.join(__dirname, "..", ".env"), override: true });
 const connectDB = require("../config/db");
@@ -9,7 +10,9 @@ const AcademicPathwayCatalog = require("../models/AcademicPathwayCatalog");
 const CareerCatalog = require("../models/CareerCatalog");
 const EXAMS = require("./data/pathExams");
 const { STREAM_IDS } = require("../utils/streams");
+const { COURSE_IDS } = require("../utils/courses");
 const CONTENT = { ...require("./data/careerPaths1"), ...require("./data/careerPaths2") };
+const ROUTE_COURSES = require("./data/routeCourses");
 
 const OVERWRITE = process.argv.includes("--overwrite");
 const pairs = (list) => list.map(([title, detail]) => ({ title, detail }));
@@ -21,6 +24,11 @@ function buildPath(careerId, c) {
     if (!c.streams[id]) throw new Error(`${careerId}: stream "${id}" is missing`);
     // A stream shown as best or possible must have a route the student can actually take.
     if (c.streams[id][0] !== "difficult" && !c.routes.some((r) => r.openTo.includes(id))) throw new Error(`${careerId}: no route is open to "${id}"`);
+  }
+  const courses = ROUTE_COURSES[careerId] || {};
+  for (const r of c.routes) {
+    if (!courses[r.id]) throw new Error(`${careerId}/${r.id}: no courses listed in routeCourses.js`);
+    for (const id of courses[r.id]) if (!COURSE_IDS.includes(id)) throw new Error(`${careerId}/${r.id}: unknown course "${id}"`);
   }
   return {
     careerId,
@@ -36,6 +44,7 @@ function buildPath(careerId, c) {
       isPopular: !!r.popular,
       steps: pairs(r.steps),
       examIds: r.exams,
+      courseIds: courses[r.id],
       pros: r.pros,
       challenges: r.challenges,
     })),
@@ -64,7 +73,27 @@ async function run() {
     if (r.upsertedCount) added++;
     else if (OVERWRITE) reset++;
   }
-  console.log(`Career paths: ${added} added, ${reset} reset, ${docs.length - added - reset} kept, ${old.deletedCount} old-format removed.`);
+  // Kept careers: fill in course links on routes that have none yet (added in Explore Colleges).
+  let linked = 0;
+  if (!OVERWRITE) {
+    for (const d of docs) {
+      const cur = await AcademicPathwayCatalog.findOne({ careerId: d.careerId });
+      if (!cur) continue;
+      let changed = false;
+      for (const r of cur.routes) {
+        const seed = d.routes.find((x) => x.routeId === r.routeId);
+        if (seed && !r.courseIds?.length && seed.courseIds.length) {
+          r.courseIds = seed.courseIds;
+          changed = true;
+        }
+      }
+      if (changed) {
+        await cur.save();
+        linked++;
+      }
+    }
+  }
+  console.log(`Career paths: ${added} added, ${reset} reset, ${docs.length - added - reset} kept, ${old.deletedCount} old-format removed, ${linked} given course links.`);
 }
 
 run()

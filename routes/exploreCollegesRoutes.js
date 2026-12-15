@@ -1,19 +1,14 @@
+// routes/exploreCollegesRoutes.js — student Explore Colleges (mounted at /api/explore-colleges)
 const express = require("express");
 const router = express.Router();
 const protect = require("../middleware/authMiddleware");
 const roleCheck = require("../middleware/roleMiddleware");
-const {
-  getExploreDashboard,
-  browseColleges,
-  toggleCollegeCategory,
-  compareColleges,
-  getPublicCollegeDetailWithFeed,
-} = require("../controllers/student/exploreCollegesController");
+const c = require("../controllers/student/exploreCollegesController");
 
-router.get("/dashboard", protect, roleCheck(["student"]), getExploreDashboard);
-router.get("/browse", protect, roleCheck(["student"]), browseColleges);
-router.post("/toggle-category", protect, roleCheck(["student"]), toggleCollegeCategory);
-router.get("/compare", protect, roleCheck(["student"]), compareColleges);
-router.get("/detail/:collegeId", protect, roleCheck(["student"]), getPublicCollegeDetailWithFeed);
+router.use(protect, roleCheck(["student"]));
+router.get("/suggested", c.getSuggested);
+router.get("/search", c.searchColleges);
+router.get("/filters", c.getFilters);
+router.get("/:collegeId", c.getCollegeDetail);
 
 module.exports = router;

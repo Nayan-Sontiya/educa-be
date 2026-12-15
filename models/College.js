@@ -1,8 +1,11 @@
 // models/College.js
 const mongoose = require("mongoose");
+const { COURSE_IDS } = require("../utils/courses");
 
 const courseSchema = new mongoose.Schema(
   {
+    /** From the fixed course list (utils/courses.js); links the college to careers. */
+    courseId: { type: String, enum: [...COURSE_IDS, null], default: null },
     name: { type: String, required: true },
     department: { type: String },
     duration: { type: String, default: "4 Years" },
@@ -74,6 +77,10 @@ const collegeSchema = new mongoose.Schema(
       ref: "User",
     },
 
+    collegeType: { type: String, enum: ["Government", "Private", "Deemed University", "Autonomous", null], default: null },
+    /** Dummy colleges for demos (scripts/seedDemoColleges.js --remove deletes them). */
+    isDemo: { type: Boolean, default: false },
+
     // Expanded Profile Management Fields
     logo: { type: String },
     coverImage: { type: String },
@@ -125,5 +132,7 @@ const collegeSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+collegeSchema.index({ verificationStatus: 1, "courses.courseId": 1 });
 
 module.exports = mongoose.model("College", collegeSchema);

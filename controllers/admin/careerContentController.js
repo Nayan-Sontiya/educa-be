@@ -10,6 +10,7 @@ const CareerJourneyMission = require("../../models/CareerJourneyMission");
 const AcademicPathwayCatalog = require("../../models/AcademicPathwayCatalog");
 const StudentCareerProfile = require("../../models/StudentCareerProfile");
 const { STREAMS, STREAM_IDS, PHASES } = require("../../utils/streams");
+const { COURSES, COURSE_IDS } = require("../../utils/courses");
 const StudentDashboardProfile = require("../../models/StudentDashboardProfile");
 const IndustryExpert = require("../../models/IndustryExpert");
 
@@ -258,7 +259,7 @@ exports.getCareer = async (req, res) => {
       CareerJourneyMission.find({ careerId: career.careerId }).sort({ order: 1 }).lean(),
       AcademicPathwayCatalog.findOne({ careerId: career.careerId }).lean(),
     ]);
-    res.json({ success: true, data: { career, journeyItems, path, streamOptions: STREAMS.map(({ id, label }) => ({ id, label })) } });
+    res.json({ success: true, data: { career, journeyItems, path, streamOptions: STREAMS.map(({ id, label }) => ({ id, label })), courseOptions: COURSES } });
   } catch (err) {
     fail(res, err, "Could not load career.");
   }
@@ -365,6 +366,12 @@ function pathFields(body) {
       isPopular: r.isPopular === true,
       steps: clean,
       examIds: strList(r.examIds).filter((id) => examIds.has(id)),
+      courseIds: (() => {
+        const ids = [...new Set(strList(r.courseIds))];
+        const unknown = ids.filter((id) => !COURSE_IDS.includes(id));
+        if (unknown.length) throw new BadRequest(`${title}: unknown course ${unknown.join(", ")}.`);
+        return ids;
+      })(),
       pros: strList(r.pros),
       challenges: strList(r.challenges),
     };
