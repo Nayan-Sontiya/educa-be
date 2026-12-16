@@ -145,7 +145,7 @@ describe("Career Journey", () => {
     assert.equal(r.status, 200);
     const { updates, categories, career } = r.data.data;
     assert.equal(career.title, "Software Engineer");
-    assert.equal(updates.length, 3);
+    assert.equal(updates.length, 5); // two sample Software Development experts: 3 + 2 posts
     assert.ok(updates.every((u) => u.author.profession === "Software Development"));
     assert.ok(categories.length >= 1);
     const dates = updates.map((u) => new Date(u.publishedAt).getTime());
@@ -166,12 +166,10 @@ describe("Career Journey", () => {
     assert.equal((await h.get(`${J}/updates/${doctorPost._id}`, { token: s.token })).status, 404);
 
     // Unverified experts' posts are hidden.
-    const seExpert = await Expert.findOne({ professionId: "software_development" });
-    seExpert.verificationStatus = "Suspended";
-    await seExpert.save();
+    const se = { professionId: "software_development" };
+    await Expert.updateMany(se, { verificationStatus: "Suspended" });
     assert.equal((await h.get(`${J}/updates`, { token: s.token })).data.data.updates.length, 0);
-    seExpert.verificationStatus = "Verified";
-    await seExpert.save();
+    await Expert.updateMany(se, { verificationStatus: "Verified" });
   });
 
   test("A new expert post in a linked profession reaches the student", async () => {

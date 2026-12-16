@@ -96,6 +96,9 @@ const counsellorSchema = new mongoose.Schema(
     isFreeSessionAvailable: { type: Boolean, default: false },
 
     profileViewsCount: { type: Number, default: 0 },
+    /** Kept in step with visible ProfileReview documents (utils/profileReviews.js). */
+    ratingAverage: { type: Number, default: 0 },
+    ratingCount: { type: Number, default: 0 },
     profileCompletionPercent: { type: Number, default: 85 },
     isOnboarded: { type: Boolean, default: false },
   },

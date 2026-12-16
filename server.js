@@ -75,6 +75,7 @@ app.use("/api/student-dashboard", require("./routes/studentDashboardRoutes"));
 app.use("/api/discovery", require("./routes/discoveryRoutes"));
 app.use("/api/career-fit", require("./routes/careerFitRoutes"));
 app.use("/api/admin/career-content", require("./routes/adminCareerContentRoutes"));
+app.use("/api/admin/profile-reviews", require("./routes/adminProfileReviewRoutes"));
 app.use("/api/professions", require("./routes/professionRoutes"));
 app.use("/api/streams-info", require("./routes/streamsInfoRoutes"));
 app.use("/api/explore-colleges", require("./routes/exploreCollegesRoutes"));

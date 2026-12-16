@@ -10,6 +10,7 @@ const StudentCareerProfile = require("../../models/StudentCareerProfile");
 const CareerCatalog = require("../../models/CareerCatalog");
 const IndustryExpert = require("../../models/IndustryExpert");
 const ExpertPost = require("../../models/ExpertPost");
+const reactions = require("../../utils/postReactions");
 const Profession = require("../../models/Profession");
 const User = require("../../models/User");
 
@@ -322,6 +323,7 @@ exports.getJourneyUpdates = async (req, res) => {
       ExpertPost.countDocuments(query),
       ExpertPost.distinct("category", { expertId: { $in: Object.keys(experts) } }),
     ]);
+    const mine = await reactions.myReactions("expert", posts.map((p) => p._id), uid(req));
     res.json({
       success: true,
       data: {
@@ -334,6 +336,9 @@ exports.getJourneyUpdates = async (req, res) => {
           category: p.category,
           image: p.images?.[0] || "",
           publishedAt: p.publishedAt,
+          likesCount: p.likesCount || 0,
+          dislikesCount: p.dislikesCount || 0,
+          myReaction: mine[String(p._id)] || 0,
           author: authorOf(experts[String(p.expertId)], names),
         })),
         page,
@@ -358,6 +363,7 @@ exports.getJourneyUpdate = async (req, res) => {
       { new: true }
     ).lean();
     if (!post) throw new HttpError(404, "This update was not found.");
+    const mine = await reactions.myReactions("expert", [post._id], uid(req));
     res.json({
       success: true,
       data: {
@@ -369,6 +375,9 @@ exports.getJourneyUpdate = async (req, res) => {
         videoUrl: post.videoUrl || "",
         publishedAt: post.publishedAt,
         viewsCount: post.viewsCount,
+        likesCount: post.likesCount || 0,
+        dislikesCount: post.dislikesCount || 0,
+        myReaction: mine[String(post._id)] || 0,
         author: authorOf(experts[String(post.expertId)], names),
       },
     });

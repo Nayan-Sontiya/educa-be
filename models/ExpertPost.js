@@ -45,6 +45,7 @@ const expertPostSchema = new mongoose.Schema(
 
     viewsCount: { type: Number, default: 0 },
     likesCount: { type: Number, default: 0 },
+    dislikesCount: { type: Number, default: 0 },
     savesCount: { type: Number, default: 0 },
 
     publishedAt: { type: Date, default: Date.now },
