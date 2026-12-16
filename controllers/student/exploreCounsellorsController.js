@@ -1,175 +1,122 @@
+// controllers/student/exploreCounsellorsController.js
+// Counsellors (student): every verified counsellor (best rated first) with search and filters,
+// the counsellor's profile with ratings & reviews, and their posts with like / dislike.
+// Counsellors are not suggested by career: they help with streams, exams, stress and admissions for everyone.
 const Counsellor = require("../../models/Counsellor");
 const CounsellorPost = require("../../models/CounsellorPost");
-const StudentCounsellorInteractions = require("../../models/StudentCounsellorInteractions");
-const StudentAcademicProfile = require("../../models/StudentAcademicProfile");
+const { makeProfileFeedback, uid, pageOf } = require("./profileFeedback");
+const { locationsAndLanguages } = require("./exploreExpertsController");
 
-/** GET /api/explore-counsellors/dashboard */
-exports.getExploreCounsellorsDashboard = async (req, res) => {
+const VISIBLE = { verificationStatus: "Verified" };
+const PAGE_SIZE = 20;
+const CARD_FIELDS =
+  "fullName profilePhoto headline counsellorTypes specialisations organisation qualification yearsOfExperience city state languages ratingAverage ratingCount";
+const RANKING = { ratingAverage: -1, ratingCount: -1, yearsOfExperience: -1, fullName: 1 };
+
+const feedback = makeProfileFeedback({
+  kind: "counsellor",
+  Model: Counsellor,
+  PostModel: CounsellorPost,
+  ownerField: "counsellorId",
+  param: "counsellorId",
+  notFound: "This counsellor was not found.",
+});
+const { fail } = feedback;
+
+const str = (v) => (typeof v === "string" ? v.trim() : "");
+const escapeRe = (v) => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const exact = (v) => new RegExp(`^${escapeRe(v)}$`, "i");
+
+async function cards(list) {
+  const counts = await feedback.postCounts(list.map((c) => c._id));
+  return list.map((c) => ({
+    counsellorId: c._id,
+    fullName: c.fullName,
+    profilePhoto: c.profilePhoto || "",
+    counsellorTypes: c.counsellorTypes || [],
+    specialisations: c.specialisations || [],
+    organisation: c.organisation || "",
+    qualification: c.qualification || "",
+    yearsOfExperience: c.yearsOfExperience,
+    city: c.city,
+    state: c.state,
+    rating: { average: c.ratingAverage || 0, count: c.ratingCount || 0 },
+    postsCount: counts[String(c._id)] || 0,
+  }));
+}
+
+/** GET /api/explore-counsellors/search?q=&type=&specialisation=&language=&state=&city=&page= — all verified counsellors */
+exports.searchCounsellors = async (req, res) => {
   try {
-    const userId = req.user._id;
-
-    let interactions = await StudentCounsellorInteractions.findOne({ userId });
-    if (!interactions) {
-      interactions = await StudentCounsellorInteractions.create({ userId });
+    const query = { ...VISIBLE };
+    const q = str(req.query.q).slice(0, 80);
+    if (q) {
+      const re = new RegExp(escapeRe(q), "i");
+      query.$or = [{ fullName: re }, { organisation: re }, { specialisations: re }, { counsellorTypes: re }, { qualification: re }];
     }
+    if (str(req.query.type)) query.counsellorTypes = exact(str(req.query.type));
+    if (str(req.query.specialisation)) query.specialisations = exact(str(req.query.specialisation));
+    if (str(req.query.language)) query.languages = exact(str(req.query.language));
+    if (str(req.query.state)) query.state = exact(str(req.query.state));
+    if (str(req.query.city)) query.city = exact(str(req.query.city));
+    const page = pageOf(req.query.page);
+    const [list, total] = await Promise.all([
+      Counsellor.find(query).select(CARD_FIELDS).sort(RANKING).skip((page - 1) * PAGE_SIZE).limit(PAGE_SIZE).lean(),
+      Counsellor.countDocuments(query),
+    ]);
+    res.json({ success: true, data: { counsellors: await cards(list), total, page, hasMore: page * PAGE_SIZE < total } });
+  } catch (err) {
+    fail(res, err, "Could not load counsellors.");
+  }
+};
 
-    const academicProfile = await StudentAcademicProfile.findOne({ userId });
+/** GET /api/explore-counsellors/filters — counsellor types, specialisations, locations and languages in use */
+exports.getFilters = async (req, res) => {
+  try {
+    const list = await Counsellor.find(VISIBLE).select("counsellorTypes specialisations state city languages").lean();
+    const count = (field) => {
+      const m = {};
+      for (const c of list) for (const v of new Set((c[field] || []).map(str).filter(Boolean))) m[v] = (m[v] || 0) + 1;
+      return Object.entries(m).map(([name, n]) => ({ name, count: n })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+    };
+    res.json({ success: true, data: { types: count("counsellorTypes"), specialisations: count("specialisations"), ...locationsAndLanguages(list) } });
+  } catch (err) {
+    fail(res, err, "Could not load filters.");
+  }
+};
 
-    const verifiedCounsellors = await Counsellor.find({
-      verificationStatus: { $in: ["Verified", "Pending"] },
-    }).sort({ createdAt: -1 });
-
-    const recommendedCounsellors = verifiedCounsellors.map((c) => {
-      let matchScore = 90;
-      let reason = `Based on your academic profile and upcoming stream selection, ${c.fullName} (${c.qualification}) offers ${c.yearsOfExperience} years of expertise in ${c.specialisations?.join(", ")} and regularly provides personalized guidance.`;
-
-      if (c.yearsOfExperience >= 5) matchScore += 5;
-      if (c.linkedInUrl) matchScore += 3;
-
-      return {
-        _id: c._id,
+/** GET /api/explore-counsellors/:counsellorId — profile, rating summary, the student's review and the first reviews */
+exports.getCounsellorDetail = feedback.withPerson("Could not load this counsellor.", async (req, res, c) => {
+  Counsellor.updateOne({ _id: c._id }, { $inc: { profileViewsCount: 1 } }, { timestamps: false }).catch(() => {});
+  const extras = await feedback.profileExtras(c, uid(req));
+  res.json({
+    success: true,
+    data: {
+      counsellor: {
+        counsellorId: c._id,
         fullName: c.fullName,
-        headline: c.headline || `${c.qualification} • ${c.organisation || 'Independent Practice'}`,
-        qualification: c.qualification,
-        organisation: c.organisation,
-        counsellorTypes: c.counsellorTypes,
-        specialisations: c.specialisations,
+        profilePhoto: c.profilePhoto || "",
+        coverPhoto: c.coverPhoto || "",
+        headline: c.headline || "",
+        counsellorTypes: c.counsellorTypes || [],
+        specialisations: c.specialisations || [],
+        organisation: c.organisation || "",
+        qualification: c.qualification || "",
         yearsOfExperience: c.yearsOfExperience,
         city: c.city,
         state: c.state,
-        profilePhoto: c.profilePhoto,
-        sessionPrice30Min: c.sessionPrice30Min || 450,
-        isFreeSessionAvailable: c.isFreeSessionAvailable || false,
-        aiMatchScore: Math.min(99, matchScore),
-        aiReason: reason,
-      };
-    });
-
-    const savedCounsellors = verifiedCounsellors.filter((c) => interactions.savedCounsellorIds.includes(c._id));
-
-    res.json({
-      success: true,
-      data: {
-        recommendedCounsellors,
-        savedCounsellors,
-        savedIds: interactions.savedCounsellorIds,
+        bio: c.bio || "",
+        languages: c.languages || [],
+        links: { linkedIn: c.linkedInUrl || "", website: c.websiteUrl || "" },
+        memberSince: c.createdAt,
       },
-    });
-  } catch (err) {
-    console.error("getExploreCounsellorsDashboard error:", err);
-    res.status(500).json({ success: false, message: "Unable to load counsellors dashboard." });
-  }
-};
+      ...extras,
+    },
+  });
+});
 
-/** GET /api/explore-counsellors/browse */
-exports.browseCounsellors = async (req, res) => {
-  try {
-    const { counsellorType, specialisation, search } = req.query || {};
-    const query = { verificationStatus: { $in: ["Verified", "Pending"] } };
-
-    if (counsellorType && counsellorType !== "All") {
-      query.counsellorTypes = new RegExp(counsellorType.trim(), "i");
-    }
-
-    if (specialisation && specialisation !== "All") {
-      query.specialisations = new RegExp(specialisation.trim(), "i");
-    }
-
-    if (search) {
-      const regex = new RegExp(search.trim(), "i");
-      query.$or = [
-        { fullName: regex },
-        { qualification: regex },
-        { organisation: regex },
-        { counsellorTypes: regex },
-        { specialisations: regex },
-      ];
-    }
-
-    const counsellors = await Counsellor.find(query).sort({ createdAt: -1 });
-
-    res.json({
-      success: true,
-      count: counsellors.length,
-      data: counsellors,
-    });
-  } catch (err) {
-    console.error("browseCounsellors error:", err);
-    res.status(500).json({ success: false, message: "Could not browse counsellors." });
-  }
-};
-
-/** POST /api/explore-counsellors/toggle-save */
-exports.toggleSaveCounsellor = async (req, res) => {
-  try {
-    const userId = req.user._id;
-    const { counsellorId } = req.body;
-
-    let interactions = await StudentCounsellorInteractions.findOne({ userId });
-    if (!interactions) {
-      interactions = new StudentCounsellorInteractions({ userId });
-    }
-
-    const idx = interactions.savedCounsellorIds.indexOf(counsellorId);
-    let isSaved = false;
-
-    if (idx >= 0) {
-      interactions.savedCounsellorIds.splice(idx, 1);
-      isSaved = false;
-    } else {
-      interactions.savedCounsellorIds.push(counsellorId);
-      isSaved = true;
-    }
-
-    await interactions.save();
-
-    res.json({
-      success: true,
-      isSaved,
-      message: isSaved ? "Counsellor saved to your bookmarks!" : "Counsellor removed from saved list.",
-    });
-  } catch (err) {
-    console.error("toggleSaveCounsellor error:", err);
-    res.status(500).json({ success: false, message: "Could not bookmark counsellor." });
-  }
-};
-
-/** GET /api/explore-counsellors/detail/:counsellorId */
-exports.getPublicCounsellorDetailWithFeed = async (req, res) => {
-  try {
-    const { counsellorId } = req.params;
-    const userId = req.user?._id;
-
-    const counsellor = await Counsellor.findById(counsellorId);
-    if (!counsellor) {
-      return res.status(404).json({ success: false, message: "Counsellor not found" });
-    }
-
-    counsellor.profileViewsCount = (counsellor.profileViewsCount || 0) + 1;
-    await counsellor.save();
-
-    if (userId) {
-      let interactions = await StudentCounsellorInteractions.findOne({ userId });
-      if (interactions) {
-        const idx = interactions.recentlyViewedCounsellorIds.indexOf(counsellorId);
-        if (idx >= 0) interactions.recentlyViewedCounsellorIds.splice(idx, 1);
-        interactions.recentlyViewedCounsellorIds.unshift(counsellorId);
-        if (interactions.recentlyViewedCounsellorIds.length > 10) interactions.recentlyViewedCounsellorIds.pop();
-        await interactions.save();
-      }
-    }
-
-    const communityPosts = await CounsellorPost.find({ counsellorId }).sort({ publishedAt: -1, createdAt: -1 });
-
-    res.json({
-      success: true,
-      data: {
-        counsellor,
-        communityPosts,
-      },
-    });
-  } catch (err) {
-    console.error("getPublicCounsellorDetailWithFeed error:", err);
-    res.status(500).json({ success: false, message: "Could not fetch counsellor profile." });
-  }
-};
+exports.getReviews = feedback.getReviews;
+exports.saveReview = feedback.saveReview;
+exports.deleteReview = feedback.deleteReview;
+exports.getPosts = feedback.getPosts;
+exports.reactToPost = feedback.reactToPost;

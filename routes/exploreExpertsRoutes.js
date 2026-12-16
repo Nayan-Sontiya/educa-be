@@ -12,9 +12,9 @@ router.get("/search", c.searchExperts);
 router.get("/filters", c.getFilters);
 router.put("/posts/:postId/reaction", c.reactToPost);
 router.get("/:expertId", c.getExpertDetail);
-router.get("/:expertId/reviews", c.getExpertReviews);
-router.put("/:expertId/review", c.saveExpertReview);
-router.delete("/:expertId/review", c.deleteExpertReview);
-router.get("/:expertId/posts", c.getExpertPosts);
+router.get("/:expertId/reviews", c.getReviews);
+router.put("/:expertId/review", c.saveReview);
+router.delete("/:expertId/review", c.deleteReview);
+router.get("/:expertId/posts", c.getPosts);
 
 module.exports = router;

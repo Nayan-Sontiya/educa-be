@@ -15,7 +15,7 @@ const DEFAULT_DAYS = [
 /** GET /api/availability/config - Get current professional availability & slots */
 exports.getAvailabilityConfig = async (req, res) => {
   try {
-    const userId = req.user._id;
+    const userId = req.user._id || req.user.id; // JWT payload carries `id`
     const role = req.user.role; // "industry_expert" or "counsellor"
 
     let config = await ProfessionalAvailability.findOne({ userId });
@@ -50,7 +50,7 @@ exports.getAvailabilityConfig = async (req, res) => {
 /** PUT /api/availability/weekly-schedule - Update weekly schedule & settings */
 exports.updateWeeklySchedule = async (req, res) => {
   try {
-    const userId = req.user._id;
+    const userId = req.user._id || req.user.id; // JWT payload carries `id`
     let config = await ProfessionalAvailability.findOne({ userId });
 
     if (!config) {
@@ -80,7 +80,7 @@ exports.updateWeeklySchedule = async (req, res) => {
 /** PUT /api/availability/vacation-mode - Toggle vacation mode */
 exports.updateVacationMode = async (req, res) => {
   try {
-    const userId = req.user._id;
+    const userId = req.user._id || req.user.id; // JWT payload carries `id`
     let config = await ProfessionalAvailability.findOne({ userId });
 
     if (!config) {
@@ -112,7 +112,7 @@ exports.updateVacationMode = async (req, res) => {
 /** POST /api/availability/custom-slot - Add/Block/Reopen custom slot */
 exports.manageCustomSlot = async (req, res) => {
   try {
-    const userId = req.user._id;
+    const userId = req.user._id || req.user.id; // JWT payload carries `id`
     let config = await ProfessionalAvailability.findOne({ userId });
 
     if (!config) {

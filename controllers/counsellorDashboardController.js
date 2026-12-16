@@ -5,7 +5,7 @@ const CounsellorSessionBooking = require("../models/CounsellorSessionBooking");
 /** GET /api/counsellors/dashboard/overview - Workspace Overview */
 exports.getCounsellorDashboardOverview = async (req, res) => {
   try {
-    const userId = req.user._id;
+    const userId = req.user._id || req.user.id; // JWT payload carries `id`
     let counsellor = await Counsellor.findOne({ userId });
 
     if (!counsellor) {
@@ -73,7 +73,7 @@ exports.getCounsellorDashboardOverview = async (req, res) => {
 /** PUT /api/counsellors/dashboard/profile - Update full profile */
 exports.updateCounsellorProfileFull = async (req, res) => {
   try {
-    const userId = req.user._id;
+    const userId = req.user._id || req.user.id; // JWT payload carries `id`
     const counsellor = await Counsellor.findOne({ userId });
 
     if (!counsellor) {
@@ -130,7 +130,7 @@ exports.updateCounsellorProfileFull = async (req, res) => {
 /** GET /api/counsellors/dashboard/posts - Community Posts */
 exports.getCounsellorPosts = async (req, res) => {
   try {
-    const userId = req.user._id;
+    const userId = req.user._id || req.user.id; // JWT payload carries `id`
     const counsellor = await Counsellor.findOne({ userId });
 
     if (!counsellor) {
@@ -153,7 +153,7 @@ exports.getCounsellorPosts = async (req, res) => {
 /** POST /api/counsellors/dashboard/posts - Create Post */
 exports.createCounsellorPost = async (req, res) => {
   try {
-    const userId = req.user._id;
+    const userId = req.user._id || req.user.id; // JWT payload carries `id`
     const counsellor = await Counsellor.findOne({ userId });
 
     if (!counsellor) {
@@ -190,7 +190,7 @@ exports.createCounsellorPost = async (req, res) => {
 exports.deleteCounsellorPost = async (req, res) => {
   try {
     const { id } = req.params;
-    const userId = req.user._id;
+    const userId = req.user._id || req.user.id; // JWT payload carries `id`
     const counsellor = await Counsellor.findOne({ userId });
 
     if (!counsellor) {
@@ -209,7 +209,7 @@ exports.deleteCounsellorPost = async (req, res) => {
 /** GET /api/counsellors/dashboard/sessions - Session Bookings */
 exports.getSessionBookings = async (req, res) => {
   try {
-    const userId = req.user._id;
+    const userId = req.user._id || req.user.id; // JWT payload carries `id`
     const counsellor = await Counsellor.findOne({ userId });
 
     if (!counsellor) {
@@ -233,7 +233,7 @@ exports.updateBookingStatus = async (req, res) => {
   try {
     const { id } = req.params;
     const { status } = req.body || {};
-    const userId = req.user._id;
+    const userId = req.user._id || req.user.id; // JWT payload carries `id`
 
     const counsellor = await Counsellor.findOne({ userId });
     if (!counsellor) {
@@ -262,7 +262,7 @@ exports.updateBookingStatus = async (req, res) => {
 /** GET /api/counsellors/dashboard/earnings - Earnings */
 exports.getCounsellorEarnings = async (req, res) => {
   try {
-    const userId = req.user._id;
+    const userId = req.user._id || req.user.id; // JWT payload carries `id`
     const counsellor = await Counsellor.findOne({ userId });
 
     if (!counsellor) {

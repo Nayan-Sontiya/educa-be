@@ -262,7 +262,7 @@ exports.updateCounsellorStatusAdmin = async (req, res) => {
 /** GET /api/counsellors/me - Get current logged-in counsellor profile */
 exports.getCounsellorMeProfile = async (req, res) => {
   try {
-    const userId = req.user._id;
+    const userId = req.user._id || req.user.id; // JWT payload carries `id`
     const counsellor = await Counsellor.findOne({ userId });
 
     if (!counsellor) {
@@ -282,7 +282,7 @@ exports.getCounsellorMeProfile = async (req, res) => {
 /** PUT /api/counsellors/me/onboarding - Complete counsellor onboarding */
 exports.updateCounsellorOnboarding = async (req, res) => {
   try {
-    const userId = req.user._id;
+    const userId = req.user._id || req.user.id; // JWT payload carries `id`
     const counsellor = await Counsellor.findOne({ userId });
 
     if (!counsellor) {

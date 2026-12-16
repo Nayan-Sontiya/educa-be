@@ -1,17 +1,19 @@
+// routes/exploreCounsellorsRoutes.js — Counsellors (student app)
 const express = require("express");
 const router = express.Router();
 const protect = require("../middleware/authMiddleware");
 const roleCheck = require("../middleware/roleMiddleware");
-const {
-  getExploreCounsellorsDashboard,
-  browseCounsellors,
-  toggleSaveCounsellor,
-  getPublicCounsellorDetailWithFeed,
-} = require("../controllers/student/exploreCounsellorsController");
+const c = require("../controllers/student/exploreCounsellorsController");
 
-router.get("/dashboard", protect, roleCheck(["student"]), getExploreCounsellorsDashboard);
-router.get("/browse", protect, roleCheck(["student"]), browseCounsellors);
-router.post("/toggle-save", protect, roleCheck(["student"]), toggleSaveCounsellor);
-router.get("/detail/:counsellorId", protect, roleCheck(["student"]), getPublicCounsellorDetailWithFeed);
+router.use(protect, roleCheck(["student"]));
+
+router.get("/search", c.searchCounsellors);
+router.get("/filters", c.getFilters);
+router.put("/posts/:postId/reaction", c.reactToPost);
+router.get("/:counsellorId", c.getCounsellorDetail);
+router.get("/:counsellorId/reviews", c.getReviews);
+router.put("/:counsellorId/review", c.saveReview);
+router.delete("/:counsellorId/review", c.deleteReview);
+router.get("/:counsellorId/posts", c.getPosts);
 
 module.exports = router;
