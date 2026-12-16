@@ -46,7 +46,8 @@ describe("Explore Colleges", () => {
     const offered = new Set(colleges.flatMap((c) => c.courses.map((x) => x.courseId)));
     for (const id of linked) assert.ok(offered.has(id), `no demo college offers ${id}`);
     for (const c of colleges) {
-      assert.match(c.name, /\(Demo\)$/);
+      assert.equal(c.isDemo, true);
+      for (const f of ["name", "about"]) assert.doesNotMatch(c[f], /demo|sample|made up/i, `${c.name}.${f}`);
       assert.ok(c.media.galleryPhotos.length >= 3, c.name);
     }
   });

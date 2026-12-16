@@ -1,9 +1,9 @@
 // scripts/seedDemoColleges.js
-// Adds dummy colleges (names end in "(Demo)", isDemo: true) so Explore Colleges has data before
+// Adds sample colleges (made-up names, isDemo: true) so Explore Colleges has data before
 // real colleges register. Photos are placeholder images from picsum.photos.
-//   node scripts/seedDemoColleges.js              add missing demo colleges (existing ones kept)
-//   node scripts/seedDemoColleges.js --overwrite  reset demo colleges to this data
-//   node scripts/seedDemoColleges.js --remove     delete all demo colleges and their posts
+//   node scripts/seedDemoColleges.js              add missing sample colleges (existing ones kept)
+//   node scripts/seedDemoColleges.js --overwrite  reset sample colleges to this data
+//   node scripts/seedDemoColleges.js --remove     delete all sample colleges and their posts
 const path = require("path");
 require("dotenv").config({ path: path.join(__dirname, "..", ".env"), override: true });
 const connectDB = require("../config/db");
@@ -15,7 +15,7 @@ const { COURSE_INFO, FEE_FACTOR, COLLEGES } = require("./data/demoColleges");
 const OVERWRITE = process.argv.includes("--overwrite");
 const REMOVE = process.argv.includes("--remove");
 
-const slug = (name) => name.replace(/\(Demo\)/, "").toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+const slug = (name) => name.toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 const rupees = (n) => `₹${(Math.round(n / 1000) * 1000).toLocaleString("en-IN")} / year`;
 const photo = (s, i) => `https://picsum.photos/seed/${s}-${i}/960/600`;
 
@@ -47,7 +47,7 @@ function buildCollege([name, city, state, type, year, accreditation, courseIds, 
     collegeType: type,
     isDemo: true,
     coverImage: photo(s, 0),
-    about: `${name.replace(" (Demo)", "")} is ${type === "Deemed University" ? "a deemed university" : `${type === "Autonomous" ? "an" : "a"} ${type.toLowerCase()} college`} in ${city}, ${state}, started in ${year}. It offers ${courses.length} courses in ${groups.join(", ")}. This is a demo college created for testing Utthan — the details are made up.`,
+    about: `${name} is ${type === "Deemed University" ? "a deemed university" : `${type === "Autonomous" ? "an" : "a"} ${type.toLowerCase()} college`} in ${city}, ${state}, started in ${year}. It offers ${courses.length} courses in ${groups.join(", ")}.`,
     vision: "To help every student build skills, confidence and a career they care about.",
     mission: "Practical teaching, strong mentoring and real industry exposure from the first year.",
     yearEstablished: String(year),
@@ -88,7 +88,7 @@ async function run() {
     const ids = await College.find({ isDemo: true }).distinct("_id");
     const posts = await CollegePost.deleteMany({ collegeId: { $in: ids } });
     const r = await College.deleteMany({ _id: { $in: ids } });
-    console.log(`Demo colleges removed: ${r.deletedCount} (and ${posts.deletedCount} posts).`);
+    console.log(`Sample colleges removed: ${r.deletedCount} (and ${posts.deletedCount} posts).`);
     return;
   }
 
@@ -99,12 +99,12 @@ async function run() {
     if (r.upsertedCount) added++;
     else if (OVERWRITE) reset++;
   }
-  console.log(`Demo colleges: ${added} added, ${reset} reset, ${docs.length - added - reset} kept.`);
+  console.log(`Sample colleges: ${added} added, ${reset} reset, ${docs.length - added - reset} kept.`);
 }
 
 run()
   .then(() => process.exit(0))
   .catch((err) => {
-    console.error("Seeding demo colleges failed:", err.message);
+    console.error("Seeding sample colleges failed:", err.message);
     process.exit(1);
   });
