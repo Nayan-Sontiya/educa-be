@@ -9,12 +9,10 @@ const {
   updateExpertProfessionAdmin,
   getExpertMeProfile,
   updateExpertOnboarding,
-  forgotPasswordExpert,
 } = require("../controllers/expertController");
 
 // Public expert endpoints
 router.post("/register", registerExpert);
-router.post("/forgot-password", forgotPasswordExpert);
 
 // Logged-in Expert endpoints
 router.get("/me", protect, roleCheck(["industry_expert"]), getExpertMeProfile);

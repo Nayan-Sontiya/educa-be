@@ -192,7 +192,7 @@ describe("Super admin career content", () => {
   test("Experts pick a profession at registration; admin can set it later", async () => {
     const body = {
       fullName: "Neha Rao", email: `neha${Date.now()}@test.local`, phone: "9876543210", password: "Expert@123", confirmPassword: "Expert@123",
-      city: "Pune", state: "MH", jobTitle: "Game Designer", company: "PlayCo", primaryExpertise: "Level design",
+      city: "Pune", state: "Maharashtra", jobTitle: "Game Designer", company: "PlayCo", primaryExpertise: "Level design",
       yearsOfExperience: 6, bio: "I design games.", acceptTerms: true,
     };
     assert.equal((await h.post("/api/experts/register", { ...body, professionId: "nope" })).status, 400);

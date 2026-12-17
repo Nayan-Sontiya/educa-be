@@ -300,6 +300,7 @@ exports.updateCounsellorOnboarding = async (req, res) => {
 
     counsellor.isOnboarded = true;
     await counsellor.save();
+    await User.updateOne({ _id: counsellor.userId }, { $set: { isOnboarded: true } });
 
     res.json({
       success: true,
@@ -312,25 +313,3 @@ exports.updateCounsellorOnboarding = async (req, res) => {
   }
 };
 
-/** POST /api/counsellors/forgot-password - Send password reset email/OTP */
-exports.forgotPasswordCounsellor = async (req, res) => {
-  try {
-    const { email } = req.body || {};
-    if (!email) {
-      return res.status(400).json({ success: false, message: "Email is required." });
-    }
-
-    const counsellor = await Counsellor.findOne({ email: String(email).trim().toLowerCase() });
-    if (!counsellor) {
-      return res.status(404).json({ success: false, message: "No account was found with this email address." });
-    }
-
-    res.json({
-      success: true,
-      message: "A password reset link has been sent to your registered email address.",
-    });
-  } catch (err) {
-    console.error("forgotPasswordCounsellor error:", err);
-    res.status(500).json({ success: false, message: "Could not process request." });
-  }
-};

@@ -3,6 +3,8 @@ const User = require("../models/User");
 const Profession = require("../models/Profession");
 const bcrypt = require("bcryptjs");
 const { findUserByEmail, normalizeEmail } = require("../utils/emailUniqueness");
+const { matchState } = require("../utils/indianStates");
+const { cleanList, LANGUAGES } = require("../utils/expertProfileFields");
 
 function validateEmail(email) {
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -84,6 +86,12 @@ exports.registerExpert = async (req, res) => {
       });
     }
 
+    // State must come from the fixed list so students can filter by it.
+    const stateName = matchState(state);
+    if (!stateName) {
+      return res.status(400).json({ success: false, message: "Please choose your state from the list." });
+    }
+
     // 3. Email Format Check
     if (!validateEmail(email)) {
       return res.status(400).json({
@@ -148,7 +156,7 @@ exports.registerExpert = async (req, res) => {
       role: "industry_expert",
       phone: String(phone).trim(),
       city: String(city).trim(),
-      state: String(state).trim(),
+      state: stateName,
       isOnboarded: false,
     });
 
@@ -158,7 +166,7 @@ exports.registerExpert = async (req, res) => {
       email: normEmail,
       phone: String(phone).trim(),
       city: String(city).trim(),
-      state: String(state).trim(),
+      state: stateName,
       country: country ? String(country).trim() : "India",
       profilePhoto: profilePhoto ? String(profilePhoto).trim() : "",
 
@@ -294,92 +302,55 @@ exports.updateExpertProfessionAdmin = async (req, res) => {
   }
 };
 
+const uid = (req) => req.user._id || req.user.id; // JWT payload carries `id`
+
 /** GET /api/experts/me - Get current logged in expert profile */
 exports.getExpertMeProfile = async (req, res) => {
   try {
-    const userId = req.user._id;
-    const expert = await IndustryExpert.findOne({ userId });
-
+    const expert = await IndustryExpert.findOne({ userId: uid(req) });
     if (!expert) {
       return res.status(404).json({ success: false, message: "Expert profile not found." });
     }
-
-    res.json({
-      success: true,
-      data: expert,
-    });
+    res.json({ success: true, data: expert });
   } catch (err) {
     console.error("getExpertMeProfile error:", err);
     res.status(500).json({ success: false, message: "Unable to load profile." });
   }
 };
 
-/** PUT /api/experts/me/onboarding - Complete expert onboarding setup */
+/**
+ * PUT /api/experts/me/onboarding { headline, bio, languages, skills }
+ * First-login setup of what students see. Schedule and session settings live on the Availability page.
+ */
 exports.updateExpertOnboarding = async (req, res) => {
   try {
-    const userId = req.user._id;
-    const expert = await IndustryExpert.findOne({ userId });
-
+    const expert = await IndustryExpert.findOne({ userId: uid(req) });
     if (!expert) {
       return res.status(404).json({ success: false, message: "Expert profile not found." });
     }
 
-    const {
-      bio,
-      languages,
-      availableDays,
-      availableHours,
-      sessionPrice30Min,
-      sessionPrice60Min,
-    } = req.body || {};
+    const { headline, bio, languages, skills } = req.body || {};
+    const cleanHeadline = String(headline || "").trim();
+    const cleanBio = String(bio || "").trim();
+    const cleanLanguages = cleanList(languages, 10, 40).filter((l) => LANGUAGES.includes(l));
 
-    if (bio !== undefined) expert.bio = String(bio).trim();
-    if (Array.isArray(languages)) expert.languages = languages;
-    if (Array.isArray(availableDays)) expert.availableDays = availableDays;
-    if (availableHours !== undefined) expert.availableHours = String(availableHours).trim();
-    if (sessionPrice30Min !== undefined) expert.sessionPrice30Min = Number(sessionPrice30Min);
-    if (sessionPrice60Min !== undefined) expert.sessionPrice60Min = Number(sessionPrice60Min);
+    if (!cleanHeadline) return res.status(400).json({ success: false, message: "Please add a headline." });
+    if (cleanHeadline.length > 120) return res.status(400).json({ success: false, message: "Keep the headline under 120 characters." });
+    if (!cleanBio) return res.status(400).json({ success: false, message: "Please add a short bio." });
+    if (cleanBio.length > 1000) return res.status(400).json({ success: false, message: "Keep the bio under 1,000 characters." });
+    if (!cleanLanguages.length) return res.status(400).json({ success: false, message: "Choose at least one language you speak." });
 
+    expert.headline = cleanHeadline;
+    expert.bio = cleanBio;
+    expert.languages = cleanLanguages;
+    expert.skills = cleanList(skills, 15, 40);
     expert.isOnboarded = true;
     await expert.save();
+    await User.updateOne({ _id: expert.userId }, { $set: { isOnboarded: true } });
 
-    res.json({
-      success: true,
-      data: expert,
-      message: "Onboarding completed successfully! Welcome to your Industry Expert Dashboard.",
-    });
+    res.json({ success: true, data: expert, message: "Your profile is ready." });
   } catch (err) {
     console.error("updateExpertOnboarding error:", err);
-    res.status(500).json({ success: false, message: "Could not update onboarding profile." });
+    res.status(500).json({ success: false, message: "Could not save your profile." });
   }
 };
-
-/** POST /api/experts/forgot-password */
-exports.forgotPasswordExpert = async (req, res) => {
-  try {
-    const { email } = req.body || {};
-    if (!email) {
-      return res.status(400).json({ success: false, message: "Email Address is mandatory." });
-    }
-
-    const normEmail = String(email).toLowerCase().trim();
-    const expert = await IndustryExpert.findOne({ email: normEmail });
-
-    if (!expert) {
-      return res.status(404).json({
-        success: false,
-        message: "No account was found with this email address.",
-      });
-    }
-
-    res.json({
-      success: true,
-      message: "Password reset OTP has been sent to your registered email address.",
-    });
-  } catch (err) {
-    console.error("forgotPasswordExpert error:", err);
-    res.status(500).json({ success: false, message: "Unable to process password reset." });
-  }
-};
-
-

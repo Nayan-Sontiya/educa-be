@@ -334,8 +334,11 @@ exports.loginUser = async (req, res) => {
       }
     }
 
+    // Experts and counsellors: onboarding is tracked on their profile; keep the User flag in step.
+    let professionalProfile = null;
     if (user.role === "industry_expert") {
       const expert = await IndustryExpert.findOne({ userId: user._id });
+      professionalProfile = expert;
       if (!expert || expert.verificationStatus !== "Verified") {
         let msg = "Your application is currently under review. You'll be able to log in once your profile has been approved by the UtthanAI team.";
         if (expert && expert.verificationStatus === "Rejected") {
@@ -349,6 +352,7 @@ exports.loginUser = async (req, res) => {
 
     if (user.role === "counsellor") {
       const counsellor = await Counsellor.findOne({ userId: user._id });
+      professionalProfile = counsellor;
       if (!counsellor || counsellor.verificationStatus !== "Verified") {
         let msg = "Your application is currently under review. You'll be able to log in once your profile has been approved by the UtthanAI team.";
         if (counsellor && counsellor.verificationStatus === "Rejected") {
@@ -381,6 +385,11 @@ exports.loginUser = async (req, res) => {
           });
         }
       }
+    }
+
+    if (professionalProfile && professionalProfile.isOnboarded === true && user.isOnboarded !== true) {
+      user.isOnboarded = true;
+      await User.updateOne({ _id: user._id }, { $set: { isOnboarded: true } });
     }
 
     const token = jwt.sign(

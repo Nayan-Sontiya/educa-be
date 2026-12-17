@@ -8,12 +8,10 @@ const {
   updateCounsellorStatusAdmin,
   getCounsellorMeProfile,
   updateCounsellorOnboarding,
-  forgotPasswordCounsellor,
 } = require("../controllers/counsellorController");
 
 // Public endpoints
 router.post("/register", registerCounsellor);
-router.post("/forgot-password", forgotPasswordCounsellor);
 
 // Authenticated counsellor endpoints
 router.get("/me", protect, roleCheck(["counsellor"]), getCounsellorMeProfile);
