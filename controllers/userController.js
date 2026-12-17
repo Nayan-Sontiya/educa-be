@@ -20,7 +20,7 @@ const {
   isValidEmailFormat,
 } = require("../utils/emailUniqueness");
 
-const ROLE_ENUM = ["admin", "teacher", "counselor", "school_admin", "parent", "student"];
+const ROLE_ENUM = ["admin", "teacher", "counsellor", "school_admin", "parent", "student"];
 
 async function countActiveAdmins(excludeUserId) {
   const q = { role: "admin", isBlocked: { $ne: true } };

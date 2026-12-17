@@ -219,7 +219,7 @@ Emotional risk: ${JSON.stringify(emotionalRisk)}
         {
           role: "system",
           content:
-            "You are a school counselor AI. Given student portfolio data, generate 3-5 short, actionable, empathetic insight bullets for teachers and parents. Each bullet should be 1-2 sentences. Be specific and positive where possible. Return a JSON array of strings only.",
+            "You are a school counsellor AI. Given student portfolio data, generate 3-5 short, actionable, empathetic insight bullets for teachers and parents. Each bullet should be 1-2 sentences. Be specific and positive where possible. Return a JSON array of strings only.",
         },
         { role: "user", content: summaryText },
       ],
@@ -270,7 +270,7 @@ const generateFallbackInsights = (academicTrend, behaviorTrend, skillTrend, emot
   if (skillTrend === "improving") insights.push("Skill development is progressing well. Continue with collaborative activities.");
   else if (skillTrend === "declining") insights.push("Skill scores show a slight dip. Focus on communication and teamwork exercises.");
 
-  if (emotionalRisk.isAtRisk) insights.push("Emotional wellbeing indicators suggest this student may benefit from additional support. A counselor check-in is recommended.");
+  if (emotionalRisk.isAtRisk) insights.push("Emotional wellbeing indicators suggest this student may benefit from additional support. A counsellor check-in is recommended.");
   else insights.push("Emotional wellbeing appears healthy. Continue fostering a positive and inclusive classroom environment.");
 
   return insights;

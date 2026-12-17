@@ -9,7 +9,7 @@ This directory houses the RESTful API Server for the **UtthanAI** platform. It c
 ## 🚀 Key Modules & Integrations
 
 ### 1. Authentication & Role-Based Access Control (RBAC)
-- **RBAC**: Enforces api routing permissions across roles: `admin` (Platform Super Admin), `school_admin` (School Admin), `teacher`, `counselor`, `parent`, and `student`.
+- **RBAC**: Enforces api routing permissions across roles: `admin` (Platform Super Admin), `school_admin` (School Admin), `teacher`, `counsellor`, `parent`, and `student`.
 - **JWT Issuance**: Secure login generates JWT authentication tokens containing user contexts.
 - **Student & Parent Credentials**: Automated alphanumeric username generators handle credentials for students and parents, meaning they do not require email accounts.
 - **Firebase Phone Verification**: Resolves OTP verification requests on user registrations and updates.

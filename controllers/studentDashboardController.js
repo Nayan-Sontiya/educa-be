@@ -179,7 +179,7 @@ exports.getStudentDashboard = async (req, res) => {
         { id: "qa_2", title: "Career Explorer", icon: "compass-rose", route: "/(student)/career-explorer" },
         { id: "qa_3", title: "College Finder", icon: "office-building", route: "/(student)/colleges" },
         { id: "qa_4", title: "Industry Experts", icon: "briefcase", route: "/(student)/experts" },
-        { id: "qa_5", title: "Counsellors", icon: "account-supervisor", route: "/(student)/counselors" },
+        { id: "qa_5", title: "Counsellors", icon: "account-supervisor", route: "/(student)/counsellors" },
         { id: "qa_6", title: "Goals", icon: "target", route: "/(student)/goals" },
         { id: "qa_7", title: "Saved Items", icon: "bookmark", route: "/(student)/saved" },
         { id: "qa_8", title: "AI Partner Chat", icon: "robot", route: "/(student)/ai-chat" },
