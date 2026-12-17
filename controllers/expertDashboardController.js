@@ -1,14 +1,14 @@
 // controllers/expertDashboardController.js — the logged-in industry expert's own workspace
-// (overview, profile, photo, community posts, ratings & reviews). Sessions are reworked in Story 9.
+// (overview, profile, photo, community posts, ratings & reviews). Sessions: controllers/bookingController.js.
 const mongoose = require("mongoose");
 const IndustryExpert = require("../models/IndustryExpert");
 const ExpertPost = require("../models/ExpertPost");
-const ExpertSessionBooking = require("../models/ExpertSessionBooking");
 const PostReaction = require("../models/PostReaction");
 const { uploadBuffer, deleteFile, extractPublicIdFromUrl } = require("../utils/cloudinary");
 const { matchState } = require("../utils/indianStates");
 const { LANGUAGES, cleanList, cleanUrl } = require("../utils/expertProfileFields");
 const { ratingSummary, listReviews } = require("../utils/profileReviews");
+const { professionalCounts } = require("../utils/bookingService");
 
 const uid = (req) => req.user._id || req.user.id; // JWT payload carries `id`
 const POST_CATEGORIES = ExpertPost.schema.path("category").enumValues;
@@ -78,6 +78,7 @@ exports.getExpertDashboardOverview = async (req, res) => {
       expert.profileCompletionPercent = completion.percent;
     }
 
+    const sessions = await professionalCounts(expert.userId);
     const [postStats] = await ExpertPost.aggregate([
       { $match: { expertId: expert._id } },
       { $group: { _id: null, posts: { $sum: 1 }, likes: { $sum: "$likesCount" }, dislikes: { $sum: "$dislikesCount" } } },
@@ -96,6 +97,7 @@ exports.getExpertDashboardOverview = async (req, res) => {
           totalDislikes: postStats?.dislikes || 0,
           ratingAverage: expert.ratingAverage || 0,
           ratingCount: expert.ratingCount || 0,
+          ...sessions,
         },
       },
     });
@@ -279,95 +281,5 @@ exports.getExpertReviews = async (req, res) => {
     res.json({ success: true, data: { summary, ...list } });
   } catch (err) {
     fail(res, err, "Could not load reviews.");
-  }
-};
-
-/** GET /api/experts/dashboard/sessions - Session Bookings */
-exports.getSessionBookings = async (req, res) => {
-  try {
-    const userId = req.user._id || req.user.id; // JWT payload carries `id`
-    const expert = await IndustryExpert.findOne({ userId });
-
-    if (!expert) {
-      return res.status(404).json({ success: false, message: "Expert profile not found." });
-    }
-
-    const bookings = await ExpertSessionBooking.find({ expertId: expert._id }).sort({ createdAt: -1 });
-
-    res.json({
-      success: true,
-      data: bookings,
-    });
-  } catch (err) {
-    console.error("getSessionBookings error:", err);
-    res.status(500).json({ success: false, message: "Could not fetch session bookings." });
-  }
-};
-
-/** PUT /api/experts/dashboard/sessions/:id/status - Accept/Reject Booking */
-exports.updateBookingStatus = async (req, res) => {
-  try {
-    const { id } = req.params;
-    const { status } = req.body || {}; // "accepted" | "rejected" | "completed"
-    const userId = req.user._id || req.user.id; // JWT payload carries `id`
-
-    const expert = await IndustryExpert.findOne({ userId });
-    if (!expert) {
-      return res.status(404).json({ success: false, message: "Expert profile not found." });
-    }
-
-    const booking = await ExpertSessionBooking.findOne({ _id: id, expertId: expert._id });
-    if (!booking) {
-      return res.status(404).json({ success: false, message: "Session request not found." });
-    }
-
-    booking.status = status;
-    await booking.save();
-
-    res.json({
-      success: true,
-      data: booking,
-      message: `Session request ${status} successfully.`,
-    });
-  } catch (err) {
-    console.error("updateBookingStatus error:", err);
-    res.status(500).json({ success: false, message: "Could not update booking status." });
-  }
-};
-
-/** GET /api/experts/dashboard/earnings - Earnings & Financials */
-exports.getExpertEarnings = async (req, res) => {
-  try {
-    const userId = req.user._id || req.user.id; // JWT payload carries `id`
-    const expert = await IndustryExpert.findOne({ userId });
-
-    if (!expert) {
-      return res.status(404).json({ success: false, message: "Expert profile not found." });
-    }
-
-    const bookings = await ExpertSessionBooking.find({ expertId: expert._id, status: { $in: ["accepted", "completed"] } });
-
-    let totalEarnings = 0;
-    let pendingPayouts = 0;
-    let completedPayouts = 0;
-
-    bookings.forEach((b) => {
-      totalEarnings += b.amount || 0;
-      if (b.status === "completed") completedPayouts += b.amount || 0;
-      else pendingPayouts += b.amount || 0;
-    });
-
-    res.json({
-      success: true,
-      data: {
-        totalEarnings,
-        pendingPayouts,
-        completedPayouts,
-        transactions: bookings,
-      },
-    });
-  } catch (err) {
-    console.error("getExpertEarnings error:", err);
-    res.status(500).json({ success: false, message: "Could not fetch earnings." });
   }
 };

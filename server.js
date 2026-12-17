@@ -45,8 +45,8 @@ app.use("/api/experts", require("./routes/expertRoutes"));
 app.use("/api/counsellors/dashboard", require("./routes/counsellorDashboardRoutes"));
 app.use("/api/counsellors", require("./routes/counsellorRoutes"));
 app.use("/api/availability", require("./routes/availabilityRoutes"));
-app.use("/api/guidance-bookings", require("./routes/guidanceBookingRoutes"));
-app.use("/api/payments", require("./routes/paymentsRoutes"));
+// Guidance sessions with industry experts / counsellors (free for now; no session payments).
+app.use("/api/bookings", require("./routes/bookingRoutes"));
 app.use("/api/users", require("./routes/userRoutes"));
 app.use("/api/teachers", require("./routes/teacherRoutes"));
 app.use("/api/classes", require("./routes/classRoutes"));

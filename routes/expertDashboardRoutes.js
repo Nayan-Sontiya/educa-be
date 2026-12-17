@@ -11,9 +11,6 @@ const {
   getExpertPosts,
   createExpertPost,
   deleteExpertPost,
-  getSessionBookings,
-  updateBookingStatus,
-  getExpertEarnings,
 } = require("../controllers/expertDashboardController");
 
 router.get("/overview", protect, roleCheck(["industry_expert"]), getExpertDashboardOverview);
@@ -26,9 +23,6 @@ router.post("/posts", protect, roleCheck(["industry_expert"]), createExpertPost)
 router.put("/posts/:id", protect, roleCheck(["industry_expert"]), updateExpertPost);
 router.delete("/posts/:id", protect, roleCheck(["industry_expert"]), deleteExpertPost);
 
-router.get("/sessions", protect, roleCheck(["industry_expert"]), getSessionBookings);
-router.put("/sessions/:id/status", protect, roleCheck(["industry_expert"]), updateBookingStatus);
 
-router.get("/earnings", protect, roleCheck(["industry_expert"]), getExpertEarnings);
 
 module.exports = router;

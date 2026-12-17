@@ -1,68 +1,46 @@
-// models/GuidanceSessionBooking.js
+// models/GuidanceSessionBooking.js — a student's guidance session with an industry expert or counsellor.
+// Pending → Accepted → Completed; or Rejected / Cancelled / Expired. Sessions are free for now.
 const mongoose = require("mongoose");
+
+const STATUSES = ["Pending", "Accepted", "Rejected", "Cancelled", "Expired", "Completed"];
+/** Statuses that hold the time slot. */
+const ACTIVE_STATUSES = ["Pending", "Accepted"];
 
 const guidanceSessionBookingSchema = new mongoose.Schema(
   {
-    studentId: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "User",
-      required: true,
-      index: true,
-    },
-    professionalId: {
-      type: mongoose.Schema.Types.ObjectId,
-      required: true,
-      index: true,
-    },
-    professionalType: {
-      type: String,
-      enum: ["industry_expert", "counsellor"],
-      required: true,
-    },
-    professionalName: { type: String, required: true },
-    professionalHeadline: { type: String },
-    professionalPhoto: { type: String },
+    studentId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, index: true },
+    professionalType: { type: String, enum: ["industry_expert", "counsellor"], required: true },
+    /** IndustryExpert / Counsellor document id */
+    professionalId: { type: mongoose.Schema.Types.ObjectId, required: true, index: true },
+    /** The professional's User id (ownership checks). */
+    professionalUserId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, index: true },
 
-    studentName: { type: String, required: true },
-    academicLevel: { type: String, default: "Class 12 / Undergraduate" },
-    careerGoal: { type: String, default: "Academic & Career Growth" },
+    startAt: { type: Date, required: true, index: true },
+    durationMin: { type: Number, required: true },
+    topic: { type: String, required: true, trim: true, maxlength: 100 },
+    message: { type: String, required: true, trim: true, maxlength: 1000 },
 
-    subject: { type: String, required: true, trim: true },
-    bookingReason: { type: String, required: true, trim: true },
-    category: {
-      type: String,
-      default: "Career Guidance",
-    },
+    status: { type: String, enum: STATUSES, default: "Pending", index: true },
+    /** Pending requests turn Expired after this. */
+    expiresAt: { type: Date },
+    respondedAt: { type: Date },
+    responseNote: { type: String, trim: true, maxlength: 500 },
+    /** Video call link the professional shares when accepting. */
+    meetingLink: { type: String, trim: true },
+    cancelledBy: { type: String, enum: ["student", "professional"] },
+    cancelReason: { type: String, trim: true, maxlength: 500 },
+    cancelledAt: { type: Date },
+    completedAt: { type: Date },
 
-    requestedDate: { type: Date, required: true },
-    requestedTime: { type: String, required: true },
-    durationMin: { type: Number, default: 30 },
-    amount: { type: Number, required: true },
-
-    status: {
-      type: String,
-      enum: [
-        "Pending Approval",
-        "Accepted",
-        "Rejected",
-        "Awaiting Payment",
-        "Confirmed",
-        "Cancelled",
-        "Completed",
-      ],
-      default: "Pending Approval",
-      index: true,
-    },
-    paymentStatus: {
-      type: String,
-      enum: ["unpaid", "paid"],
-      default: "unpaid",
-    },
+    /** "<professionalId>|<ISO start>" while the booking holds its slot; unset otherwise. Stops double booking. */
+    slotLock: { type: String },
   },
   { timestamps: true }
 );
 
-module.exports = mongoose.model(
-  "GuidanceSessionBooking",
-  guidanceSessionBookingSchema
-);
+guidanceSessionBookingSchema.index({ slotLock: 1 }, { unique: true, partialFilterExpression: { slotLock: { $type: "string" } } });
+
+const GuidanceSessionBooking = mongoose.model("GuidanceSessionBooking", guidanceSessionBookingSchema);
+GuidanceSessionBooking.STATUSES = STATUSES;
+GuidanceSessionBooking.ACTIVE_STATUSES = ACTIVE_STATUSES;
+module.exports = GuidanceSessionBooking;

@@ -1,6 +1,6 @@
 const Counsellor = require("../models/Counsellor");
 const CounsellorPost = require("../models/CounsellorPost");
-const CounsellorSessionBooking = require("../models/CounsellorSessionBooking");
+const { professionalCounts } = require("../utils/bookingService");
 
 /** GET /api/counsellors/dashboard/overview - Workspace Overview */
 exports.getCounsellorDashboardOverview = async (req, res) => {
@@ -35,16 +35,7 @@ exports.getCounsellorDashboardOverview = async (req, res) => {
       totalSaves += p.savesCount || 0;
     });
 
-    const totalRequests = await CounsellorSessionBooking.countDocuments({ counsellorId: counsellor._id });
-    const upcomingCount = await CounsellorSessionBooking.countDocuments({ counsellorId: counsellor._id, status: "accepted" });
-    const completedCount = await CounsellorSessionBooking.countDocuments({ counsellorId: counsellor._id, status: "completed" });
-    
-    // Earnings Calculation
-    const completedBookings = await CounsellorSessionBooking.find({ counsellorId: counsellor._id, status: "completed" });
-    let totalEarnings = 0;
-    completedBookings.forEach((b) => {
-      totalEarnings += b.amount || 0;
-    });
+    const sessions = await professionalCounts(counsellor.userId);
 
     res.json({
       success: true,
@@ -52,15 +43,11 @@ exports.getCounsellorDashboardOverview = async (req, res) => {
         counsellor,
         overview: {
           profileCompletionPercent: counsellor.profileCompletionPercent,
-          profileViewsCount: counsellor.profileViewsCount || 18,
+          profileViewsCount: counsellor.profileViewsCount || 0,
           totalCommunityPosts: postsCount,
-          totalStudentSessionRequests: totalRequests,
-          upcomingSessions: upcomingCount,
-          completedSessions: completedCount,
-          totalEarnings,
           totalLikes,
           totalSaves,
-          studentsCounselledCount: completedCount + 5,
+          ...sessions,
         },
       },
     });
@@ -203,98 +190,5 @@ exports.deleteCounsellorPost = async (req, res) => {
   } catch (err) {
     console.error("deleteCounsellorPost error:", err);
     res.status(500).json({ success: false, message: "Could not delete post." });
-  }
-};
-
-/** GET /api/counsellors/dashboard/sessions - Session Bookings */
-exports.getSessionBookings = async (req, res) => {
-  try {
-    const userId = req.user._id || req.user.id; // JWT payload carries `id`
-    const counsellor = await Counsellor.findOne({ userId });
-
-    if (!counsellor) {
-      return res.status(404).json({ success: false, message: "Counsellor profile not found." });
-    }
-
-    const bookings = await CounsellorSessionBooking.find({ counsellorId: counsellor._id }).sort({ createdAt: -1 });
-
-    res.json({
-      success: true,
-      data: bookings,
-    });
-  } catch (err) {
-    console.error("getSessionBookings error:", err);
-    res.status(500).json({ success: false, message: "Could not fetch bookings." });
-  }
-};
-
-/** PUT /api/counsellors/dashboard/sessions/:id/status - Accept/Reject Booking */
-exports.updateBookingStatus = async (req, res) => {
-  try {
-    const { id } = req.params;
-    const { status } = req.body || {};
-    const userId = req.user._id || req.user.id; // JWT payload carries `id`
-
-    const counsellor = await Counsellor.findOne({ userId });
-    if (!counsellor) {
-      return res.status(404).json({ success: false, message: "Counsellor profile not found." });
-    }
-
-    const booking = await CounsellorSessionBooking.findOne({ _id: id, counsellorId: counsellor._id });
-    if (!booking) {
-      return res.status(404).json({ success: false, message: "Session request not found." });
-    }
-
-    booking.status = status;
-    await booking.save();
-
-    res.json({
-      success: true,
-      data: booking,
-      message: `Counselling session request ${status} successfully.`,
-    });
-  } catch (err) {
-    console.error("updateBookingStatus error:", err);
-    res.status(500).json({ success: false, message: "Could not update booking status." });
-  }
-};
-
-/** GET /api/counsellors/dashboard/earnings - Earnings */
-exports.getCounsellorEarnings = async (req, res) => {
-  try {
-    const userId = req.user._id || req.user.id; // JWT payload carries `id`
-    const counsellor = await Counsellor.findOne({ userId });
-
-    if (!counsellor) {
-      return res.status(404).json({ success: false, message: "Counsellor profile not found." });
-    }
-
-    const bookings = await CounsellorSessionBooking.find({
-      counsellorId: counsellor._id,
-      status: { $in: ["accepted", "completed"] },
-    });
-
-    let totalEarnings = 0;
-    let pendingPayouts = 0;
-    let completedPayouts = 0;
-
-    bookings.forEach((b) => {
-      totalEarnings += b.amount || 0;
-      if (b.status === "completed") completedPayouts += b.amount || 0;
-      else pendingPayouts += b.amount || 0;
-    });
-
-    res.json({
-      success: true,
-      data: {
-        totalEarnings,
-        pendingPayouts,
-        completedPayouts,
-        transactions: bookings,
-      },
-    });
-  } catch (err) {
-    console.error("getCounsellorEarnings error:", err);
-    res.status(500).json({ success: false, message: "Could not fetch earnings." });
   }
 };

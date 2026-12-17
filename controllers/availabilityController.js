@@ -1,203 +1,132 @@
+// controllers/availabilityController.js — an industry expert's / counsellor's session times.
 const ProfessionalAvailability = require("../models/ProfessionalAvailability");
-const IndustryExpert = require("../models/IndustryExpert");
-const Counsellor = require("../models/Counsellor");
+const GuidanceSessionBooking = require("../models/GuidanceSessionBooking");
+const T = require("../utils/bookingTime");
 
-const DEFAULT_DAYS = [
-  { day: "Monday", isAvailable: true, periods: [{ startTime: "05:00 PM", endTime: "08:00 PM" }] },
-  { day: "Tuesday", isAvailable: true, periods: [{ startTime: "05:00 PM", endTime: "08:00 PM" }] },
-  { day: "Wednesday", isAvailable: true, periods: [{ startTime: "05:00 PM", endTime: "08:00 PM" }] },
-  { day: "Thursday", isAvailable: true, periods: [{ startTime: "05:00 PM", endTime: "08:00 PM" }] },
-  { day: "Friday", isAvailable: true, periods: [{ startTime: "05:00 PM", endTime: "08:00 PM" }] },
-  { day: "Saturday", isAvailable: true, periods: [{ startTime: "10:00 AM", endTime: "02:00 PM" }] },
-  { day: "Sunday", isAvailable: false, periods: [] },
-];
+const uid = (req) => req.user._id || req.user.id; // JWT payload carries `id`
+const DURATIONS = ProfessionalAvailability.schema.path("sessionDurationMin").options.enum;
+const GAPS = ProfessionalAvailability.schema.path("bufferTimeMin").options.enum;
+const MAX_WINDOWS_PER_DAY = 3;
+const MAX_BLOCKED_DATES = 60;
+const BLOCK_AHEAD_DAYS = 90;
 
-/** GET /api/availability/config - Get current professional availability & slots */
-exports.getAvailabilityConfig = async (req, res) => {
+class InputError extends Error {}
+
+/** Schedule in the app's shape: every day, windows as "HH:mm". */
+function shapeConfig(config) {
+  const windows = T.windowsByDay(config?.weeklySchedule);
+  return {
+    weeklySchedule: T.SCHEDULE_DAYS.map((day) => ({
+      day,
+      windows: windows[day].map(([s, e]) => ({ start: T.toHHMM(s), end: T.toHHMM(e) })),
+    })),
+    sessionDurationMin: config?.sessionDurationMin || 30,
+    bufferTimeMin: config?.bufferTimeMin ?? 15,
+    maxSessionsPerDay: config?.maxSessionsPerDay || 4,
+    acceptingBookings: config ? config.acceptingBookings !== false : true,
+    blockedDates: [...(config?.blockedDates || [])].filter((d) => d >= T.dayKey(new Date())).sort(),
+  };
+}
+
+async function preview(config, userId, now = new Date()) {
+  const bookings = await GuidanceSessionBooking.find({ professionalUserId: userId, status: { $in: GuidanceSessionBooking.ACTIVE_STATUSES } })
+    .select("startAt durationMin")
+    .lean();
+  return T.generateSlots(config, bookings, now, { days: 7 }).map((d) => ({
+    date: d.date,
+    weekday: d.weekday,
+    count: d.slots.length,
+    first: d.slots[0] ? T.timeLabel(d.slots[0].minutes) : null,
+  }));
+}
+
+function options() {
+  return { durations: DURATIONS, gaps: GAPS, earliest: T.toHHMM(T.EARLIEST_MIN), latest: T.toHHMM(T.LATEST_MIN), maxWindowsPerDay: MAX_WINDOWS_PER_DAY, blockAheadDays: BLOCK_AHEAD_DAYS };
+}
+
+/** GET /api/availability */
+exports.getAvailability = async (req, res) => {
   try {
-    const userId = req.user._id || req.user.id; // JWT payload carries `id`
-    const role = req.user.role; // "industry_expert" or "counsellor"
-
-    let config = await ProfessionalAvailability.findOne({ userId });
-
-    if (!config) {
-      config = await ProfessionalAvailability.create({
-        userId,
-        userRole: role,
-        sessionDurationMin: 30,
-        bufferTimeMin: 15,
-        maxSessionsPerDay: 6,
-        weeklySchedule: DEFAULT_DAYS,
-      });
-    }
-
-    // AI Schedule Companion Tip
-    let aiTip = "Your weekend evening slots receive 35% higher student booking requests. Consider adding a 6:00 PM - 8:00 PM window on Saturday.";
-
+    const userId = uid(req);
+    const config = await ProfessionalAvailability.findOne({ userId }).lean();
     res.json({
       success: true,
-      data: {
-        config,
-        aiTip,
-      },
+      data: { config: shapeConfig(config), hasSchedule: T.hasWeeklyWindows(config), preview: await preview(config, userId), options: options() },
     });
   } catch (err) {
-    console.error("getAvailabilityConfig error:", err);
-    res.status(500).json({ success: false, message: "Unable to load availability configuration." });
+    console.error("getAvailability error:", err);
+    res.status(500).json({ success: false, message: "Could not load your session times." });
   }
 };
 
-/** PUT /api/availability/weekly-schedule - Update weekly schedule & settings */
-exports.updateWeeklySchedule = async (req, res) => {
-  try {
-    const userId = req.user._id || req.user.id; // JWT payload carries `id`
-    let config = await ProfessionalAvailability.findOne({ userId });
+function parseSchedule(input) {
+  if (!Array.isArray(input)) throw new InputError("Send the weekly schedule.");
+  const byDay = new Map(input.map((d) => [d?.day, d]));
+  return T.SCHEDULE_DAYS.map((day) => {
+    const raw = Array.isArray(byDay.get(day)?.windows) ? byDay.get(day).windows : [];
+    if (raw.length > MAX_WINDOWS_PER_DAY) throw new InputError(`${day}: up to ${MAX_WINDOWS_PER_DAY} time windows.`);
+    const windows = raw
+      .map((w) => {
+        const s = T.parseTime(w?.start);
+        const e = T.parseTime(w?.end);
+        if (s === null || e === null) throw new InputError(`${day}: choose a start and end time.`);
+        if (e <= s) throw new InputError(`${day}: the end time must be after the start time.`);
+        if (s < T.EARLIEST_MIN || e > T.LATEST_MIN) throw new InputError(`${day}: times must be between ${T.timeLabel(T.EARLIEST_MIN)} and ${T.timeLabel(T.LATEST_MIN)}.`);
+        return [s, e];
+      })
+      .sort((a, b) => a[0] - b[0]);
+    for (let i = 1; i < windows.length; i++) {
+      if (windows[i][0] < windows[i - 1][1]) throw new InputError(`${day}: time windows overlap.`);
+    }
+    return { day, isAvailable: windows.length > 0, periods: windows.map(([s, e]) => ({ startTime: T.toHHMM(s), endTime: T.toHHMM(e) })) };
+  });
+}
 
-    if (!config) {
-      config = new ProfessionalAvailability({ userId, userRole: req.user.role });
+/** PUT /api/availability { weeklySchedule, sessionDurationMin, bufferTimeMin, maxSessionsPerDay, acceptingBookings, blockedDates } */
+exports.saveAvailability = async (req, res) => {
+  try {
+    const body = req.body || {};
+    const set = {};
+    if (body.weeklySchedule !== undefined) set.weeklySchedule = parseSchedule(body.weeklySchedule);
+    if (body.sessionDurationMin !== undefined) {
+      if (!DURATIONS.includes(Number(body.sessionDurationMin))) throw new InputError(`Session length must be ${DURATIONS.join(", ")} minutes.`);
+      set.sessionDurationMin = Number(body.sessionDurationMin);
+    }
+    if (body.bufferTimeMin !== undefined) {
+      if (!GAPS.includes(Number(body.bufferTimeMin))) throw new InputError(`Break between sessions must be ${GAPS.join(", ")} minutes.`);
+      set.bufferTimeMin = Number(body.bufferTimeMin);
+    }
+    if (body.maxSessionsPerDay !== undefined) {
+      const n = Number(body.maxSessionsPerDay);
+      if (!Number.isInteger(n) || n < 1 || n > 12) throw new InputError("Sessions per day must be from 1 to 12.");
+      set.maxSessionsPerDay = n;
+    }
+    if (body.acceptingBookings !== undefined) set.acceptingBookings = Boolean(body.acceptingBookings);
+    if (body.blockedDates !== undefined) {
+      if (!Array.isArray(body.blockedDates)) throw new InputError("Send days off as a list.");
+      const today = T.dayKey(new Date());
+      const last = T.dayKey(new Date(Date.now() + BLOCK_AHEAD_DAYS * 86400000));
+      if (body.blockedDates.some((d) => !T.isDayKey(d))) throw new InputError("A day off is not a valid date.");
+      const dates = [...new Set(body.blockedDates)].filter((d) => d >= today).sort(); // past days are dropped
+      if (dates.some((d) => d > last)) throw new InputError(`Days off can be set up to ${BLOCK_AHEAD_DAYS} days ahead.`);
+      if (dates.length > MAX_BLOCKED_DATES) throw new InputError(`Up to ${MAX_BLOCKED_DATES} days off at a time.`);
+      set.blockedDates = dates;
     }
 
-    const { weeklySchedule, sessionDurationMin, bufferTimeMin, maxSessionsPerDay } = req.body || {};
-
-    if (Array.isArray(weeklySchedule)) config.weeklySchedule = weeklySchedule;
-    if (sessionDurationMin !== undefined) config.sessionDurationMin = Number(sessionDurationMin);
-    if (bufferTimeMin !== undefined) config.bufferTimeMin = Number(bufferTimeMin);
-    if (maxSessionsPerDay !== undefined) config.maxSessionsPerDay = Number(maxSessionsPerDay);
-
-    await config.save();
-
+    const userId = uid(req);
+    const config = await ProfessionalAvailability.findOneAndUpdate(
+      { userId },
+      { $set: set, $setOnInsert: { userId, userRole: req.user.role } },
+      { upsert: true, new: true, runValidators: true }
+    ).lean();
     res.json({
       success: true,
-      data: config,
-      message: "Weekly working schedule updated successfully!",
+      data: { config: shapeConfig(config), hasSchedule: T.hasWeeklyWindows(config), preview: await preview(config, userId), options: options() },
+      message: "Session times saved. Sessions already booked are not changed.",
     });
   } catch (err) {
-    console.error("updateWeeklySchedule error:", err);
-    res.status(500).json({ success: false, message: "Could not update schedule." });
-  }
-};
-
-/** PUT /api/availability/vacation-mode - Toggle vacation mode */
-exports.updateVacationMode = async (req, res) => {
-  try {
-    const userId = req.user._id || req.user.id; // JWT payload carries `id`
-    let config = await ProfessionalAvailability.findOne({ userId });
-
-    if (!config) {
-      config = new ProfessionalAvailability({ userId, userRole: req.user.role });
-    }
-
-    const { isVacationMode, vacationStartDate, vacationEndDate, vacationReason } = req.body || {};
-
-    config.isVacationMode = Boolean(isVacationMode);
-    if (vacationStartDate) config.vacationStartDate = new Date(vacationStartDate);
-    if (vacationEndDate) config.vacationEndDate = new Date(vacationEndDate);
-    if (vacationReason !== undefined) config.vacationReason = String(vacationReason).trim();
-
-    await config.save();
-
-    res.json({
-      success: true,
-      data: config,
-      message: config.isVacationMode
-        ? "Vacation Mode activated. Student bookings temporarily paused."
-        : "Vacation Mode deactivated. Standard schedule resumed.",
-    });
-  } catch (err) {
-    console.error("updateVacationMode error:", err);
-    res.status(500).json({ success: false, message: "Could not update vacation mode." });
-  }
-};
-
-/** POST /api/availability/custom-slot - Add/Block/Reopen custom slot */
-exports.manageCustomSlot = async (req, res) => {
-  try {
-    const userId = req.user._id || req.user.id; // JWT payload carries `id`
-    let config = await ProfessionalAvailability.findOne({ userId });
-
-    if (!config) {
-      config = new ProfessionalAvailability({ userId, userRole: req.user.role });
-    }
-
-    const { date, timeSlot, status } = req.body || {}; // status: "available" | "blocked"
-
-    if (!date || !timeSlot) {
-      return res.status(400).json({ success: false, message: "Date and Time Slot are required." });
-    }
-
-    const targetDate = new Date(date).toISOString().split("T")[0];
-    const existingIdx = config.customSlots.findIndex(
-      (s) => new Date(s.date).toISOString().split("T")[0] === targetDate && s.timeSlot === timeSlot
-    );
-
-    if (existingIdx >= 0) {
-      if (config.customSlots[existingIdx].status === "booked") {
-        return res.status(400).json({ success: false, message: "This slot has already been booked and cannot be modified." });
-      }
-      config.customSlots[existingIdx].status = status;
-    } else {
-      config.customSlots.push({
-        date: new Date(date),
-        timeSlot: String(timeSlot).trim(),
-        status: status || "available",
-        isOverride: true,
-      });
-    }
-
-    await config.save();
-
-    res.json({
-      success: true,
-      data: config,
-      message: `Slot updated to ${status}.`,
-    });
-  } catch (err) {
-    console.error("manageCustomSlot error:", err);
-    res.status(500).json({ success: false, message: "Could not modify slot." });
-  }
-};
-
-/** GET /api/availability/public-slots/:professionalId - Student-facing bookable slots */
-exports.getPublicBookableSlots = async (req, res) => {
-  try {
-    const { professionalId } = req.params;
-
-    // Check if expert or counsellor
-    let expert = await IndustryExpert.findById(professionalId);
-    let counsellor = null;
-    if (!expert) counsellor = await Counsellor.findById(professionalId);
-
-    const prof = expert || counsellor;
-    if (!prof) {
-      return res.status(404).json({ success: false, message: "Professional not found." });
-    }
-
-    const config = await ProfessionalAvailability.findOne({ userId: prof.userId });
-
-    if (config && config.isVacationMode) {
-      return res.json({
-        success: true,
-        isVacationMode: true,
-        message: "Professional is currently on vacation and not accepting new session bookings.",
-        slots: [],
-      });
-    }
-
-    // Default bookable slots
-    const sampleSlots = [
-      { date: new Date().toISOString().split("T")[0], timeSlot: "05:30 PM - 06:00 PM", fee: prof.sessionPrice30Min || 500 },
-      { date: new Date().toISOString().split("T")[0], timeSlot: "06:30 PM - 07:00 PM", fee: prof.sessionPrice30Min || 500 },
-      { date: new Date().toISOString().split("T")[0], timeSlot: "07:30 PM - 08:00 PM", fee: prof.sessionPrice30Min || 500 },
-    ];
-
-    res.json({
-      success: true,
-      isVacationMode: false,
-      sessionDurationMin: config ? config.sessionDurationMin : 30,
-      slots: sampleSlots,
-    });
-  } catch (err) {
-    console.error("getPublicBookableSlots error:", err);
-    res.status(500).json({ success: false, message: "Could not fetch bookable slots." });
+    if (err instanceof InputError) return res.status(400).json({ success: false, message: err.message });
+    console.error("saveAvailability error:", err);
+    res.status(500).json({ success: false, message: "Could not save your session times." });
   }
 };
