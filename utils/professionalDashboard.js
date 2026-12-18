@@ -27,11 +27,28 @@ function completionOf(items) {
   };
 }
 
-/** Delete a replaced / removed photo we uploaded (other URLs, e.g. seeded ones, are left alone). */
+/** Delete a replaced / removed image we uploaded (other URLs, e.g. seeded ones, are left alone). */
 function deleteOldPhoto(url) {
-  if (!url || !url.includes("/educa/profile-photos/")) return;
+  if (!url || !/\/educa\/(profile-photos|college-photos)\//.test(url)) return;
   const publicId = extractPublicIdFromUrl(url);
   if (publicId) deleteFile(publicId).catch((err) => console.warn("Could not delete old profile photo:", err.message));
+}
+
+/**
+ * Check a data URL / bare base64 JPEG, PNG or WebP (under 5 MB) and upload it to Cloudinary.
+ * Returns the secure URL; throws InputError for bad input.
+ */
+async function uploadImage(imageBase64, { folder, transformation }) {
+  const raw = String(imageBase64 || "");
+  const match = raw.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,(.+)$/s);
+  const base64 = match ? match[2] : raw;
+  if (!base64) throw new InputError("Choose a photo to upload.");
+  if (raw.startsWith("data:") && !match) throw new InputError("Use a JPG, PNG or WebP photo.");
+  const buffer = Buffer.from(base64, "base64");
+  if (!buffer.length) throw new InputError("Choose a photo to upload.");
+  if (buffer.length > PHOTO_MAX_BYTES) throw new InputError("The photo must be smaller than 5 MB.");
+  const result = await uploadBuffer(buffer, { folder, resource_type: "image", transformation });
+  return result.secure_url;
 }
 
 /**
@@ -186,22 +203,12 @@ function makeProfessionalDashboard({ Model, PostModel, ownerField, kind, checkli
       try {
         const doc = await mine(req, res);
         if (!doc) return;
-        const raw = String(req.body?.imageBase64 || "");
-        const match = raw.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,(.+)$/s);
-        const base64 = match ? match[2] : raw;
-        if (!base64) throw new InputError("Choose a photo to upload.");
-        if (raw.startsWith("data:") && !match) throw new InputError("Use a JPG, PNG or WebP photo.");
-        const buffer = Buffer.from(base64, "base64");
-        if (!buffer.length) throw new InputError("Choose a photo to upload.");
-        if (buffer.length > PHOTO_MAX_BYTES) throw new InputError("The photo must be smaller than 5 MB.");
-
-        const result = await uploadBuffer(buffer, {
+        const url = await uploadImage(req.body?.imageBase64, {
           folder: "educa/profile-photos",
-          resource_type: "image",
           transformation: [{ width: 400, height: 400, crop: "fill", gravity: "face" }],
         });
         const oldPhoto = doc.profilePhoto;
-        doc.profilePhoto = result.secure_url;
+        doc.profilePhoto = url;
         doc.profileCompletionPercent = completion(doc).percent;
         await doc.save();
         deleteOldPhoto(oldPhoto);
@@ -291,6 +298,7 @@ module.exports = {
   fail,
   completionOf,
   deleteOldPhoto,
+  uploadImage,
   commonProfileUpdate,
   pickFromList,
   makeProfessionalDashboard,

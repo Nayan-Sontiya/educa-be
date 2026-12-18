@@ -1,33 +1,26 @@
 // routes/collegeRoutes.js
 const express = require("express");
 const router = express.Router();
-const {
-  registerCollege,
-  getAllColleges,
-  getCollegeById,
-  updateCollegeStatus,
-  getCollegeMe,
-  updateCollegeProfile,
-  getPublicCollegeDetail,
-} = require("../controllers/collegeController");
+const { registerCollege, getAllColleges, getCollegeById, updateCollegeStatus } = require("../controllers/collegeController");
+const account = require("../controllers/collegeAccountController");
 const protect = require("../middleware/authMiddleware");
 const roleCheck = require("../middleware/roleMiddleware");
 
-const adminOnly = roleCheck(["admin"]);
+const adminOnly = [protect, roleCheck(["admin"])];
+const collegeOnly = [protect, roleCheck(["college_admin"])];
 
 // Public college registration endpoint
 router.post("/register", registerCollege);
-router.get("/public/:id", getPublicCollegeDetail);
 
-// Super Admin endpoints
-router.get("/admin", protect, adminOnly, getAllColleges);
-router.patch("/:id/status", protect, adminOnly, updateCollegeStatus);
+// The logged-in college admin's own college (app workspace)
+router.get("/me", collegeOnly, account.getMyCollege);
+router.put("/me/profile", collegeOnly, account.updateMyCollege);
+router.post("/me/photo", collegeOnly, account.uploadMyCollegePhoto);
+router.post("/me/photo/remove", collegeOnly, account.removeMyCollegePhoto);
 
-// College Admin profile endpoints
-router.get("/me", protect, getCollegeMe);
-router.put("/me/profile", protect, roleCheck(["college_admin"]), updateCollegeProfile);
-
-// Single college detail endpoint
-router.get("/:id", protect, getCollegeById);
+// Super Admin endpoints (students see colleges through /api/explore-colleges)
+router.get("/admin", adminOnly, getAllColleges);
+router.patch("/:id/status", adminOnly, updateCollegeStatus);
+router.get("/:id", adminOnly, getCollegeById);
 
 module.exports = router;

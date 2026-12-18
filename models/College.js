@@ -8,10 +8,10 @@ const courseSchema = new mongoose.Schema(
     courseId: { type: String, enum: [...COURSE_IDS, null], default: null },
     name: { type: String, required: true },
     department: { type: String },
-    duration: { type: String, default: "4 Years" },
+    duration: { type: String, default: "" },
     eligibility: { type: String },
     admissionProcess: { type: String },
-    intakeCapacity: { type: Number, default: 60 },
+    intakeCapacity: { type: Number, default: null },
     feePerYear: { type: String },
   },
   { _id: true }
@@ -88,7 +88,7 @@ const collegeSchema = new mongoose.Schema(
     vision: { type: String },
     mission: { type: String },
     yearEstablished: { type: String },
-    accreditation: { type: String, default: "NAAC Accredited / AICTE Approved" },
+    accreditation: { type: String, default: "" },
     website: { type: String },
     address: { type: String },
 
@@ -110,7 +110,7 @@ const collegeSchema = new mongoose.Schema(
     },
 
     placements: {
-      placementRatePercent: { type: Number, default: 85 },
+      placementRatePercent: { type: Number, default: null, min: 0, max: 100 },
       topRecruiters: [{ type: String }],
       avgPackage: { type: String },
       highestPackage: { type: String },
@@ -125,7 +125,7 @@ const collegeSchema = new mongoose.Schema(
 
     profileCompletionPercent: {
       type: Number,
-      default: 25,
+      default: 0,
       min: 0,
       max: 100,
     },

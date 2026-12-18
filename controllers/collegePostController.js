@@ -1,11 +1,20 @@
 const CollegePost = require("../models/CollegePost");
 const College = require("../models/College");
+const User = require("../models/User");
+
+const uid = (req) => req.user._id || req.user.id; // JWT payload carries `id`
+const escapeRe = (v) => String(v).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** The logged-in college admin's own college, or null. */
+async function myCollege(req) {
+  const user = await User.findById(uid(req)).select("collegeId").lean();
+  return user?.collegeId ? College.findById(user.collegeId) : null;
+}
 
 /** GET /api/college-posts/admin - Admin list posts & feed analytics */
 exports.getCollegePosts = async (req, res) => {
   try {
-    const userId = req.user._id;
-    const college = await College.findOne({ createdBy: userId });
+    const college = await myCollege(req);
 
     if (!college) {
       return res.status(404).json({ success: false, message: "College profile not found." });
@@ -23,7 +32,7 @@ exports.getCollegePosts = async (req, res) => {
     }
 
     if (search) {
-      const regex = new RegExp(search.trim(), "i");
+      const regex = new RegExp(escapeRe(search.trim()), "i");
       query.$or = [{ title: regex }, { description: regex }];
     }
 
@@ -60,8 +69,7 @@ exports.getCollegePosts = async (req, res) => {
 /** POST /api/college-posts - Create new post */
 exports.createPost = async (req, res) => {
   try {
-    const userId = req.user._id;
-    const college = await College.findOne({ createdBy: userId });
+    const college = await myCollege(req);
 
     if (!college) {
       return res.status(404).json({ success: false, message: "College profile not found." });
@@ -110,8 +118,7 @@ exports.createPost = async (req, res) => {
 exports.updatePost = async (req, res) => {
   try {
     const { id } = req.params;
-    const userId = req.user._id;
-    const college = await College.findOne({ createdBy: userId });
+    const college = await myCollege(req);
 
     if (!college) {
       return res.status(404).json({ success: false, message: "College profile not found." });
@@ -153,8 +160,7 @@ exports.updatePost = async (req, res) => {
 exports.deletePost = async (req, res) => {
   try {
     const { id } = req.params;
-    const userId = req.user._id;
-    const college = await College.findOne({ createdBy: userId });
+    const college = await myCollege(req);
 
     if (!college) {
       return res.status(404).json({ success: false, message: "College profile not found." });
@@ -176,13 +182,16 @@ exports.deletePost = async (req, res) => {
 exports.getPublicCommunityFeed = async (req, res) => {
   try {
     const { category, collegeId } = req.query || {};
-    const query = { status: "published" };
+    // Only approved colleges' posts; contact details are not shared.
+    const verified = await College.find({ verificationStatus: "Verified" }).distinct("_id");
+    const query = { status: "published", collegeId: { $in: verified } };
 
-    if (category && category !== "All") query.category = category;
-    if (collegeId) query.collegeId = collegeId;
+    if (category && category !== "All") query.category = String(category);
+    if (collegeId) query.collegeId = verified.some((id) => String(id) === String(collegeId)) ? collegeId : null;
 
     const posts = await CollegePost.find(query)
-      .populate("collegeId", "name officialEmail city state logo verificationStatus")
+      .select("-likedUserIds -savedUserIds")
+      .populate("collegeId", "name city state logo")
       .sort({ publishedAt: -1, createdAt: -1 });
 
     res.json({
@@ -201,7 +210,7 @@ exports.interactPost = async (req, res) => {
   try {
     const { id } = req.params;
     const { action } = req.body; // action: "like" | "save" | "view"
-    const userId = req.user._id;
+    const userId = String(uid(req));
 
     const post = await CollegePost.findById(id);
     if (!post) {

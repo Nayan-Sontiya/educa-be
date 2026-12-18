@@ -3,6 +3,7 @@ const College = require("../models/College");
 const User = require("../models/User");
 const bcrypt = require("bcryptjs");
 const { findUserByEmail, normalizeEmail } = require("../utils/emailUniqueness");
+const { matchState } = require("../utils/indianStates");
 const { notifyCollegeRegistered, notifyCollegeStatusChanged } = require("../utils/collegeEmailNotifications");
 
 function validateEmail(email) {
@@ -62,6 +63,21 @@ exports.registerCollege = async (req, res) => {
       });
     }
 
+    if (String(representativeName).trim().length > 100 || String(designation).trim().length > 100) {
+      return res.status(400).json({ success: false, message: "Keep the representative's name and designation under 100 characters." });
+    }
+
+    // State must come from the fixed list so students can filter by it.
+    const stateName = matchState(state);
+    if (!stateName) {
+      return res.status(400).json({ success: false, message: "Please choose your state from the list." });
+    }
+
+    const mobileDigits = String(mobile).replace(/\D/g, "").replace(/^(91|0)(?=\d{10}$)/, "");
+    if (!/^[6-9]\d{9}$/.test(mobileDigits)) {
+      return res.status(400).json({ success: false, message: "Enter a valid 10-digit mobile number." });
+    }
+
     // 3. Email Format Check
     if (!validateEmail(officialEmail)) {
       return res.status(400).json({
@@ -108,18 +124,18 @@ exports.registerCollege = async (req, res) => {
       email: normEmail,
       password: passwordHash,
       role: "college_admin",
-      phone: String(mobile).trim(),
+      phone: mobileDigits,
       city: String(city).trim(),
-      state: String(state).trim(),
+      state: stateName,
       isOnboarded: false,
     });
 
     const college = await College.create({
       name: String(collegeName).trim(),
       officialEmail: normEmail,
-      phone: String(mobile).trim(),
+      phone: mobileDigits,
       city: String(city).trim(),
-      state: String(state).trim(),
+      state: stateName,
       representative: {
         name: String(representativeName).trim(),
         designation: String(designation).trim(),
@@ -169,7 +185,7 @@ exports.getAllColleges = async (req, res) => {
     }
 
     if (search) {
-      const regex = new RegExp(search.trim(), "i");
+      const regex = new RegExp(String(search).trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
       query.$or = [{ name: regex }, { officialEmail: regex }, { city: regex }, { state: regex }];
     }
 
@@ -198,7 +214,7 @@ exports.getAllColleges = async (req, res) => {
   }
 };
 
-/** Super Admin / College Admin: Get single college details */
+/** Super Admin: Get single college details */
 exports.getCollegeById = async (req, res) => {
   try {
     const { id } = req.params;
@@ -273,123 +289,3 @@ exports.updateCollegeStatus = async (req, res) => {
     });
   }
 };
-
-/** College Admin: Get profile for logged in college representative */
-exports.getCollegeMe = async (req, res) => {
-  try {
-    const userId = req.user?._id;
-    const college = await College.findOne({ createdBy: userId }).populate("createdBy", "name email phone role");
-
-    if (!college) {
-      return res.status(404).json({ success: false, message: "College profile not found" });
-    }
-
-    return res.status(200).json({
-      success: true,
-      data: college,
-      message: "College profile fetched successfully",
-    });
-  } catch (error) {
-    console.error("getCollegeMe error:", error);
-    return res.status(500).json({
-      success: false,
-      message: "Internal server error occurred while fetching college profile.",
-    });
-  }
-};
-
-/** College Admin: Update complete college profile */
-exports.updateCollegeProfile = async (req, res) => {
-  try {
-    const userId = req.user?._id;
-    let college = await College.findOne({ createdBy: userId });
-
-    if (!college) {
-      return res.status(404).json({ success: false, message: "College profile not found" });
-    }
-
-    const {
-      logo,
-      coverImage,
-      about,
-      vision,
-      mission,
-      yearEstablished,
-      accreditation,
-      website,
-      address,
-      courses,
-      feeDetails,
-      campusInfo,
-      placements,
-      media,
-    } = req.body || {};
-
-    if (logo !== undefined) college.logo = logo;
-    if (coverImage !== undefined) college.coverImage = coverImage;
-    if (about !== undefined) college.about = about;
-    if (vision !== undefined) college.vision = vision;
-    if (mission !== undefined) college.mission = mission;
-    if (yearEstablished !== undefined) college.yearEstablished = yearEstablished;
-    if (accreditation !== undefined) college.accreditation = accreditation;
-    if (website !== undefined) college.website = website;
-    if (address !== undefined) college.address = address;
-
-    if (courses !== undefined && Array.isArray(courses)) college.courses = courses;
-    if (feeDetails !== undefined) college.feeDetails = feeDetails;
-    if (campusInfo !== undefined) college.campusInfo = campusInfo;
-    if (placements !== undefined) college.placements = placements;
-    if (media !== undefined) college.media = media;
-
-    // Recalculate profile completion percentage
-    let score = 0;
-    if (college.name && college.officialEmail && college.phone && college.city && college.state) score += 20;
-    if (college.about && college.vision && college.mission && college.accreditation) score += 20;
-    if (college.address && college.website) score += 15;
-    if (college.courses && college.courses.length > 0) score += 15;
-    if (college.feeDetails && (college.feeDetails.hostelFeePerYear || college.feeDetails.scholarshipInfo)) score += 10;
-    if (college.placements && (college.placements.topRecruiters?.length > 0 || college.placements.avgPackage)) score += 10;
-    if (college.media && (college.media.brochurePdfUrl || college.media.galleryPhotos?.length > 0)) score += 10;
-
-    college.profileCompletionPercent = Math.min(100, Math.max(10, score));
-
-    await college.save();
-
-    return res.status(200).json({
-      success: true,
-      data: college,
-      message: "College profile updated successfully!",
-    });
-  } catch (error) {
-    console.error("updateCollegeProfile error:", error);
-    return res.status(500).json({
-      success: false,
-      message: "Internal server error occurred while updating college profile.",
-    });
-  }
-};
-
-/** Public Student: Get public college profile detail */
-exports.getPublicCollegeDetail = async (req, res) => {
-  try {
-    const { id } = req.params;
-    const college = await College.findById(id).select("-createdBy -reviewNote -rejectionReason");
-
-    if (!college) {
-      return res.status(404).json({ success: false, message: "College not found" });
-    }
-
-    return res.status(200).json({
-      success: true,
-      data: college,
-      message: "Public college profile fetched successfully",
-    });
-  } catch (error) {
-    console.error("getPublicCollegeDetail error:", error);
-    return res.status(500).json({
-      success: false,
-      message: "Could not fetch college details.",
-    });
-  }
-};
-
