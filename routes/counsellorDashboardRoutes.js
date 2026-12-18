@@ -2,21 +2,18 @@ const express = require("express");
 const router = express.Router();
 const protect = require("../middleware/authMiddleware");
 const roleCheck = require("../middleware/roleMiddleware");
-const {
-  getCounsellorDashboardOverview,
-  updateCounsellorProfileFull,
-  getCounsellorPosts,
-  createCounsellorPost,
-  deleteCounsellorPost,
-} = require("../controllers/counsellorDashboardController");
+const c = require("../controllers/counsellorDashboardController");
 
-router.get("/overview", protect, roleCheck(["counsellor"]), getCounsellorDashboardOverview);
-router.put("/profile", protect, roleCheck(["counsellor"]), updateCounsellorProfileFull);
+const only = [protect, roleCheck(["counsellor"])];
 
-router.get("/posts", protect, roleCheck(["counsellor"]), getCounsellorPosts);
-router.post("/posts", protect, roleCheck(["counsellor"]), createCounsellorPost);
-router.delete("/posts/:id", protect, roleCheck(["counsellor"]), deleteCounsellorPost);
+router.get("/overview", only, c.getCounsellorDashboardOverview);
+router.put("/profile", only, c.updateCounsellorProfileFull);
+router.post("/photo", only, c.uploadCounsellorPhoto);
+router.get("/reviews", only, c.getCounsellorReviews);
 
-
+router.get("/posts", only, c.getCounsellorPosts);
+router.post("/posts", only, c.createCounsellorPost);
+router.put("/posts/:id", only, c.updateCounsellorPost);
+router.delete("/posts/:id", only, c.deleteCounsellorPost);
 
 module.exports = router;

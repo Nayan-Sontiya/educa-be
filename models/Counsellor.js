@@ -85,21 +85,15 @@ const counsellorSchema = new mongoose.Schema(
     rejectionReason: { type: String, trim: true },
     reviewNote: { type: String, trim: true },
 
-    // Guidance & Scheduling Configuration
-    headline: { type: String, trim: true, default: "Certified Counsellor & Student Wellness Mentor" },
+    // What students see besides the registration details. Session times: ProfessionalAvailability.
+    headline: { type: String, trim: true, maxlength: 120, default: "" },
     coverPhoto: { type: String, trim: true },
-    availableDays: [{ type: String }],
-    availableHours: { type: String, default: "5:00 PM - 9:00 PM" },
-    sessionPrice30Min: { type: Number, default: 450 },
-    sessionPrice60Min: { type: Number, default: 800 },
-    breakDurationMin: { type: Number, default: 15 },
-    isFreeSessionAvailable: { type: Boolean, default: false },
 
     profileViewsCount: { type: Number, default: 0 },
     /** Kept in step with visible ProfileReview documents (utils/profileReviews.js). */
     ratingAverage: { type: Number, default: 0 },
     ratingCount: { type: Number, default: 0 },
-    profileCompletionPercent: { type: Number, default: 85 },
+    profileCompletionPercent: { type: Number, default: 0 },
     isOnboarded: { type: Boolean, default: false },
   },
   { timestamps: true }

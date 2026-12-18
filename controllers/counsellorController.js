@@ -2,6 +2,10 @@ const Counsellor = require("../models/Counsellor");
 const User = require("../models/User");
 const bcrypt = require("bcryptjs");
 const { findUserByEmail, normalizeEmail } = require("../utils/emailUniqueness");
+const { matchState } = require("../utils/indianStates");
+const { LANGUAGES, cleanList, cleanUrl } = require("../utils/expertProfileFields");
+const { COUNSELLOR_TYPES, COUNSELLOR_SPECIALISATIONS } = require("../utils/counsellorProfileFields");
+const { InputError, pickFromList } = require("../utils/professionalDashboard");
 
 function validateEmail(email) {
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -103,11 +107,39 @@ exports.registerCounsellor = async (req, res) => {
       });
     }
 
-    if (Number(yearsOfExperience) < 1) {
+    const years = Number(yearsOfExperience);
+    if (!Number.isInteger(years) || years < 1 || years > 60) {
       return res.status(400).json({
         success: false,
-        message: "Years of Experience must be at least 1 year.",
+        message: "Years of experience must be a whole number from 1 to 60.",
       });
+    }
+
+    // State, types, specialisations and languages come from fixed lists so students can filter by them.
+    const stateName = matchState(state);
+    if (!stateName) {
+      return res.status(400).json({ success: false, message: "Please choose your state from the list." });
+    }
+    let types;
+    let specs;
+    try {
+      types = pickFromList(counsellorTypes, COUNSELLOR_TYPES, { label: "counsellor type", min: 1, max: 3 });
+      specs = pickFromList(specialisations, COUNSELLOR_SPECIALISATIONS, { label: "specialisation", min: 1, max: 5 });
+    } catch (e) {
+      if (e instanceof InputError) return res.status(400).json({ success: false, message: e.message });
+      throw e;
+    }
+    const langs = cleanList(languages, 10, 40).filter((l) => LANGUAGES.includes(l));
+    if (!langs.length) {
+      return res.status(400).json({ success: false, message: "Choose at least one language you speak." });
+    }
+    const linkedIn = cleanUrl(linkedInUrl);
+    const website = cleanUrl(websiteUrl);
+    if (linkedIn === null || (linkedIn && !/(^|\.)linkedin\.com$/i.test(new URL(linkedIn).hostname))) {
+      return res.status(400).json({ success: false, message: "LinkedIn link must be a linkedin.com address." });
+    }
+    if (website === null) {
+      return res.status(400).json({ success: false, message: "Website link is not a valid web address." });
     }
 
     const normEmail = normalizeEmail(email);
@@ -131,7 +163,7 @@ exports.registerCounsellor = async (req, res) => {
       role: "counsellor",
       phone: String(phone).trim(),
       city: String(city).trim(),
-      state: String(state).trim(),
+      state: stateName,
       isOnboarded: false,
     });
 
@@ -141,19 +173,19 @@ exports.registerCounsellor = async (req, res) => {
       email: normEmail,
       phone: String(phone).trim(),
       city: String(city).trim(),
-      state: String(state).trim(),
+      state: stateName,
       country: country ? String(country).trim() : "India",
       profilePhoto: profilePhoto ? String(profilePhoto).trim() : "",
 
-      counsellorTypes,
-      organisation: organisation ? String(organisation).trim() : "",
-      yearsOfExperience: Number(yearsOfExperience),
-      specialisations,
+      counsellorTypes: types,
+      organisation: organisation ? String(organisation).trim().slice(0, 100) : "",
+      yearsOfExperience: years,
+      specialisations: specs,
       bio: String(bio).trim(),
-      languages: Array.isArray(languages) ? languages : ["English", "Hindi"],
-      qualification: String(qualification).trim(),
-      linkedInUrl: linkedInUrl ? String(linkedInUrl).trim() : "",
-      websiteUrl: websiteUrl ? String(websiteUrl).trim() : "",
+      languages: langs,
+      qualification: String(qualification).trim().slice(0, 150),
+      linkedInUrl: linkedIn,
+      websiteUrl: website,
       verificationStatus: "Pending",
     });
 
@@ -187,7 +219,7 @@ exports.getAllCounsellorsAdmin = async (req, res) => {
     }
 
     if (search) {
-      const regex = new RegExp(search.trim(), "i");
+      const regex = new RegExp(String(search).trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
       query.$or = [
         { fullName: regex },
         { email: regex },
@@ -279,7 +311,7 @@ exports.getCounsellorMeProfile = async (req, res) => {
   }
 };
 
-/** PUT /api/counsellors/me/onboarding - Complete counsellor onboarding */
+/** PUT /api/counsellors/me/onboarding { headline, bio, languages } — first login after approval */
 exports.updateCounsellorOnboarding = async (req, res) => {
   try {
     const userId = req.user._id || req.user.id; // JWT payload carries `id`
@@ -289,27 +321,27 @@ exports.updateCounsellorOnboarding = async (req, res) => {
       return res.status(404).json({ success: false, message: "Counsellor profile not found." });
     }
 
-    const { bio, languages, availableDays, availableHours, sessionPrice30Min, sessionPrice60Min } = req.body || {};
+    const { headline, bio, languages } = req.body || {};
+    const cleanHeadline = String(headline || "").trim();
+    const cleanBio = String(bio || "").trim();
+    const cleanLanguages = cleanList(languages, 10, 40).filter((l) => LANGUAGES.includes(l));
 
-    if (bio !== undefined) counsellor.bio = String(bio).trim();
-    if (Array.isArray(languages)) counsellor.languages = languages;
-    if (Array.isArray(availableDays)) counsellor.availableDays = availableDays;
-    if (availableHours !== undefined) counsellor.availableHours = String(availableHours).trim();
-    if (sessionPrice30Min !== undefined) counsellor.sessionPrice30Min = Number(sessionPrice30Min);
-    if (sessionPrice60Min !== undefined) counsellor.sessionPrice60Min = Number(sessionPrice60Min);
+    if (!cleanHeadline) return res.status(400).json({ success: false, message: "Please add a headline." });
+    if (cleanHeadline.length > 120) return res.status(400).json({ success: false, message: "Keep the headline under 120 characters." });
+    if (!cleanBio) return res.status(400).json({ success: false, message: "Please add a short bio." });
+    if (cleanBio.length > 1000) return res.status(400).json({ success: false, message: "Keep the bio under 1,000 characters." });
+    if (!cleanLanguages.length) return res.status(400).json({ success: false, message: "Choose at least one language you speak." });
 
+    counsellor.headline = cleanHeadline;
+    counsellor.bio = cleanBio;
+    counsellor.languages = cleanLanguages;
     counsellor.isOnboarded = true;
     await counsellor.save();
     await User.updateOne({ _id: counsellor.userId }, { $set: { isOnboarded: true } });
 
-    res.json({
-      success: true,
-      data: counsellor,
-      message: "Counsellor onboarding completed successfully!",
-    });
+    res.json({ success: true, data: counsellor, message: "Your profile is ready." });
   } catch (err) {
     console.error("updateCounsellorOnboarding error:", err);
-    res.status(500).json({ success: false, message: "Could not complete onboarding." });
+    res.status(500).json({ success: false, message: "Could not save your profile." });
   }
 };
-
