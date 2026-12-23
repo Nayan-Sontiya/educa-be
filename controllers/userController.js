@@ -10,6 +10,7 @@ const { getSchoolBillingAccess } = require("../utils/subscriptionAccess");
 const { sendMail } = require("../utils/mail");
 const { maskPhone } = require("../utils/mobileOtpService");
 const { removeUserFeedback } = require("../utils/profileReviews");
+const { PROFESSIONAL_ROLES, removeProfessional } = require("../utils/professionalAccount");
 const {
   normalize10,
   verifyFirebasePhoneIdToken,
@@ -684,9 +685,14 @@ exports.adminDeleteUser = async (req, res) => {
         });
       }
     }
-    await User.findByIdAndDelete(req.params.id);
-    // Reviews and likes the user gave to experts / counsellors go with the account.
-    await removeUserFeedback(target._id).catch((err) => console.error("removeUserFeedback error:", err));
+    if (PROFESSIONAL_ROLES.includes(target.role)) {
+      // Experts and counsellors: profile, posts, reviews, schedule and open sessions go too.
+      await removeProfessional(target);
+    } else {
+      await User.findByIdAndDelete(req.params.id);
+      // Reviews and likes the user gave to experts / counsellors go with the account.
+      await removeUserFeedback(target._id).catch((err) => console.error("removeUserFeedback error:", err));
+    }
     res.status(200).json({
       success: true,
       message: "User deleted successfully",

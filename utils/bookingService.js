@@ -244,7 +244,7 @@ async function shapeForStudent(bookings, now = new Date()) {
     const p = people[String(b.professionalId)] || {};
     return {
       ...baseShape(b, now),
-      professional: { kind: KIND_OF[b.professionalType], id: b.professionalId, name: p.fullName || "Removed profile", photo: p.profilePhoto || "", headline: p.headline || "" },
+      professional: { kind: KIND_OF[b.professionalType], id: b.professionalId, name: p.fullName || "Removed profile", removed: !p.fullName, photo: p.profilePhoto || "", headline: p.headline || "" },
       meetingLink: b.status === "Accepted" ? b.meetingLink : "",
       canCancel: ACTIVE_STATUSES.includes(b.status) && b.startAt > now,
     };
