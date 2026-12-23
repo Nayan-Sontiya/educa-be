@@ -1,6 +1,6 @@
 // scripts/seedSampleAvailability.js — weekly session times for the sample industry experts and counsellors,
 // so students can try booking. Run after seedDemoExpertNews.js and seedSampleCounsellors.js.
-//   node scripts/seedSampleAvailability.js              add times for sample people who have none
+//   node scripts/seedSampleAvailability.js              add times for sample people who have none (and a price where missing)
 //   node scripts/seedSampleAvailability.js --overwrite  reset their times to the patterns below
 //   node scripts/seedSampleAvailability.js --remove     delete their times and every booking with them
 // Real experts and counsellors are never touched (matched by the sample email domains).
@@ -23,16 +23,16 @@ const days = (map) =>
 
 /** A few realistic patterns: working people take evenings and weekends; counsellors also take daytime. */
 const PATTERNS = [
-  { sessionDurationMin: 30, bufferTimeMin: 15, maxSessionsPerDay: 4, weeklySchedule: days({ Tuesday: [w("18:00", "20:00")], Thursday: [w("18:00", "20:00")], Saturday: [w("10:00", "13:00")] }) },
-  { sessionDurationMin: 45, bufferTimeMin: 15, maxSessionsPerDay: 3, weeklySchedule: days({ Monday: [w("19:00", "21:00")], Wednesday: [w("19:00", "21:00")], Sunday: [w("11:00", "14:00")] }) },
-  { sessionDurationMin: 30, bufferTimeMin: 10, maxSessionsPerDay: 5, weeklySchedule: days({ Saturday: [w("09:00", "12:00"), w("16:00", "18:00")], Sunday: [w("10:00", "12:00")] }) },
-  { sessionDurationMin: 60, bufferTimeMin: 15, maxSessionsPerDay: 2, weeklySchedule: days({ Friday: [w("18:30", "21:00")], Saturday: [w("15:00", "18:00")] }) },
-  { sessionDurationMin: 30, bufferTimeMin: 0, maxSessionsPerDay: 6, weeklySchedule: days({ Monday: [w("16:00", "19:00")], Wednesday: [w("16:00", "19:00")], Friday: [w("16:00", "19:00")] }) },
+  { sessionPriceInr: 499, sessionDurationMin: 30, bufferTimeMin: 15, maxSessionsPerDay: 4, weeklySchedule: days({ Tuesday: [w("18:00", "20:00")], Thursday: [w("18:00", "20:00")], Saturday: [w("10:00", "13:00")] }) },
+  { sessionPriceInr: 699, sessionDurationMin: 45, bufferTimeMin: 15, maxSessionsPerDay: 3, weeklySchedule: days({ Monday: [w("19:00", "21:00")], Wednesday: [w("19:00", "21:00")], Sunday: [w("11:00", "14:00")] }) },
+  { sessionPriceInr: 399, sessionDurationMin: 30, bufferTimeMin: 10, maxSessionsPerDay: 5, weeklySchedule: days({ Saturday: [w("09:00", "12:00"), w("16:00", "18:00")], Sunday: [w("10:00", "12:00")] }) },
+  { sessionPriceInr: 999, sessionDurationMin: 60, bufferTimeMin: 15, maxSessionsPerDay: 2, weeklySchedule: days({ Friday: [w("18:30", "21:00")], Saturday: [w("15:00", "18:00")] }) },
+  { sessionPriceInr: 299, sessionDurationMin: 30, bufferTimeMin: 0, maxSessionsPerDay: 6, weeklySchedule: days({ Monday: [w("16:00", "19:00")], Wednesday: [w("16:00", "19:00")], Friday: [w("16:00", "19:00")] }) },
 ];
 const COUNSELLOR_PATTERNS = [
-  { sessionDurationMin: 45, bufferTimeMin: 15, maxSessionsPerDay: 5, weeklySchedule: days({ Monday: [w("10:00", "13:00"), w("15:00", "18:00")], Wednesday: [w("15:00", "18:00")], Saturday: [w("10:00", "13:00")] }) },
-  { sessionDurationMin: 30, bufferTimeMin: 10, maxSessionsPerDay: 6, weeklySchedule: days({ Tuesday: [w("14:00", "18:00")], Thursday: [w("14:00", "18:00")], Saturday: [w("10:00", "12:00")] }) },
-  { sessionDurationMin: 60, bufferTimeMin: 15, maxSessionsPerDay: 3, weeklySchedule: days({ Monday: [w("17:00", "20:00")], Friday: [w("17:00", "20:00")], Sunday: [w("10:00", "13:00")] }) },
+  { sessionPriceInr: 799, sessionDurationMin: 45, bufferTimeMin: 15, maxSessionsPerDay: 5, weeklySchedule: days({ Monday: [w("10:00", "13:00"), w("15:00", "18:00")], Wednesday: [w("15:00", "18:00")], Saturday: [w("10:00", "13:00")] }) },
+  { sessionPriceInr: 599, sessionDurationMin: 30, bufferTimeMin: 10, maxSessionsPerDay: 6, weeklySchedule: days({ Tuesday: [w("14:00", "18:00")], Thursday: [w("14:00", "18:00")], Saturday: [w("10:00", "12:00")] }) },
+  { sessionPriceInr: 1199, sessionDurationMin: 60, bufferTimeMin: 15, maxSessionsPerDay: 3, weeklySchedule: days({ Monday: [w("17:00", "20:00")], Friday: [w("17:00", "20:00")], Sunday: [w("10:00", "13:00")] }) },
 ];
 
 async function sampleUsers() {
@@ -47,12 +47,21 @@ async function seed() {
   const users = await sampleUsers();
   let added = 0;
   let reset = 0;
+  let priced = 0;
   const counters = { industry_expert: 0, counsellor: 0 };
   for (const u of users) {
     const list = u.role === "counsellor" ? COUNSELLOR_PATTERNS : PATTERNS;
     const pattern = list[counters[u.role]++ % list.length];
-    const exists = await ProfessionalAvailability.exists({ userId: u._id });
-    if (exists && !overwrite) continue;
+    const existing = await ProfessionalAvailability.findOne({ userId: u._id }).select("sessionPriceInr").lean();
+    const exists = !!existing;
+    if (exists && !overwrite) {
+      // Sessions are not free: give older sample schedules a price, leaving their times alone.
+      if (!existing.sessionPriceInr) {
+        await ProfessionalAvailability.updateOne({ _id: existing._id }, { $set: { sessionPriceInr: pattern.sessionPriceInr } });
+        priced++;
+      }
+      continue;
+    }
     await ProfessionalAvailability.findOneAndUpdate(
       { userId: u._id },
       { $set: { ...pattern, acceptingBookings: true, blockedDates: [] }, $setOnInsert: { userId: u._id, userRole: u.role } },
@@ -61,7 +70,7 @@ async function seed() {
     if (exists) reset++;
     else added++;
   }
-  console.log(`Done. ${users.length} sample experts / counsellors: ${added} schedules added, ${reset} reset.`);
+  console.log(`Done. ${users.length} sample experts / counsellors: ${added} schedules added, ${reset} reset, ${priced} given a price.`);
 }
 
 async function remove() {

@@ -1,8 +1,10 @@
 // models/GuidanceSessionBooking.js — a student's guidance session with an industry expert or counsellor.
-// Pending → Accepted → Completed; or Rejected / Cancelled / Expired. Sessions are free for now.
+// Pending → Accepted → Completed; or Rejected / Cancelled / Expired. Each session has a price; online payment
+// comes later, so new bookings stay "payment pending" (older free bookings have no price).
 const mongoose = require("mongoose");
 
 const STATUSES = ["Pending", "Accepted", "Rejected", "Cancelled", "Expired", "Completed"];
+const PAYMENT_STATUSES = ["Pending", "Paid", "Refunded"];
 /** Statuses that hold the time slot. */
 const ACTIVE_STATUSES = ["Pending", "Accepted"];
 
@@ -17,6 +19,10 @@ const guidanceSessionBookingSchema = new mongoose.Schema(
 
     startAt: { type: Date, required: true, index: true },
     durationMin: { type: Number, required: true },
+    /** Session price in whole rupees when it was requested. Missing on older free bookings. */
+    priceInr: { type: Number, min: 0 },
+    /** Set with priceInr. Stays Pending until online payment is built. */
+    paymentStatus: { type: String, enum: PAYMENT_STATUSES },
     topic: { type: String, required: true, trim: true, maxlength: 100 },
     message: { type: String, required: true, trim: true, maxlength: 1000 },
 
@@ -43,4 +49,5 @@ guidanceSessionBookingSchema.index({ slotLock: 1 }, { unique: true, partialFilte
 const GuidanceSessionBooking = mongoose.model("GuidanceSessionBooking", guidanceSessionBookingSchema);
 GuidanceSessionBooking.STATUSES = STATUSES;
 GuidanceSessionBooking.ACTIVE_STATUSES = ACTIVE_STATUSES;
+GuidanceSessionBooking.PAYMENT_STATUSES = PAYMENT_STATUSES;
 module.exports = GuidanceSessionBooking;

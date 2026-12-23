@@ -1,6 +1,6 @@
 // User Story 9: Guidance session booking — professionals set weekly session times; students see real free
 // times (IST) and request one; the professional accepts (with a call link) or declines; either side can cancel;
-// unanswered requests expire; slots can't be double-booked. Free for now (no payments).
+// unanswered requests expire; slots can't be double-booked. Prices and payment: see 14-sessionPricing.
 const { test, before, after, describe } = require("node:test");
 const assert = require("node:assert/strict");
 const h = require("../helpers/harness");
@@ -18,7 +18,7 @@ async function professional(kind = "expert", { verified = true, schedule = ALL_D
       ? await h.model("IndustryExpert").create({ ...base, jobTitle: "Engineer", company: "X", industry: "Software", professionId: "software_development", primaryExpertise: "Code", yearsOfExperience: 5 })
       : await h.model("Counsellor").create({ ...base, counsellorTypes: ["Career Counsellor"], specialisations: ["Career Guidance"], qualification: "M.A.", yearsOfExperience: 5, languages: ["Hindi"] });
   if (schedule) {
-    const r = await h.put("/api/availability", { weeklySchedule: schedule, sessionDurationMin: 30, bufferTimeMin: 0, maxSessionsPerDay: 12, ...extra }, { token: u.token });
+    const r = await h.put("/api/availability", { weeklySchedule: schedule, sessionDurationMin: 30, bufferTimeMin: 0, maxSessionsPerDay: 12, sessionPriceInr: 500, ...extra }, { token: u.token });
     assert.equal(r.status, 200, JSON.stringify(r.data));
   }
   return { ...u, doc, kind };
@@ -103,7 +103,7 @@ describe("Guidance session booking", () => {
     const pending = await professional("expert", { verified: false });
     assert.equal((await h.get(`/api/bookings/slots/expert/${pending.doc._id}`, { token: s.token })).status, 404);
     const none = await professional("counsellor", { schedule: null });
-    assert.match((await slots(s, none)).message, /hasn't set their session times/);
+    assert.match((await slots(s, none)).message, /isn't taking bookings yet/); // no price, no times
     const paused = await professional("expert", { extra: { acceptingBookings: false } });
     assert.match((await slots(s, paused)).message, /isn't taking new sessions/);
     // Professionals can't use student endpoints.
@@ -149,7 +149,11 @@ describe("Guidance session booking", () => {
     const mine = (await h.get("/api/bookings/mine", { token: s.token })).data.data;
     assert.equal(mine.length, 1);
     assert.equal(mine[0].status, "Accepted");
-    assert.equal(mine[0].meetingLink, "https://meet.google.com/abc-defg-hij");
+    // The link is shared once the session is paid for (online payment comes later).
+    assert.equal(mine[0].meetingLink, "");
+    assert.deepEqual(mine[0].payment, { amountInr: 500, status: "Pending" });
+    await h.model("GuidanceSessionBooking").updateOne({ _id: req.bookingId }, { paymentStatus: "Paid" });
+    assert.equal((await h.get("/api/bookings/mine", { token: s.token })).data.data[0].meetingLink, "https://meet.google.com/abc-defg-hij");
     assert.equal(mine[0].responseNote, "See you!");
     assert.equal(mine[0].canCancel, true);
     assert.equal((await requests(p, "upcoming")).data.length, 1);
@@ -200,6 +204,9 @@ describe("Guidance session booking", () => {
     await h.put(`/api/bookings/${b2.bookingId}/respond`, { decision: "accept", meetingLink: "https://meet.google.com/x" }, { token: p.token });
     assert.match((await h.put(`/api/bookings/${b2.bookingId}/complete`, {}, { token: p.token })).data.message, /once it has started/);
     await h.model("GuidanceSessionBooking").updateOne({ _id: b2.bookingId }, { startAt: new Date(Date.now() - 40 * 60000) });
+    assert.equal((await requests(p, "upcoming")).data[0].canComplete, false); // not paid yet
+    assert.match((await h.put(`/api/bookings/${b2.bookingId}/complete`, {}, { token: p.token })).data.message, /hasn't paid/);
+    await h.model("GuidanceSessionBooking").updateOne({ _id: b2.bookingId }, { paymentStatus: "Paid" });
     const up = (await requests(p, "upcoming")).data[0];
     assert.deepEqual([up.canComplete, up.canCancel], [true, false]);
     assert.equal((await h.put(`/api/bookings/${b2.bookingId}/cancel`, {}, { token: s.token })).status, 400);

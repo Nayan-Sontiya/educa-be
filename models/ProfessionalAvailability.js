@@ -32,6 +32,8 @@ const professionalAvailabilitySchema = new mongoose.Schema(
     /** Gap kept free after each session. */
     bufferTimeMin: { type: Number, enum: [0, 10, 15, 30], default: 15 },
     maxSessionsPerDay: { type: Number, min: 1, max: 12, default: 4 },
+    /** Price of one session in whole rupees. Students can't book until it is set (no free sessions). */
+    sessionPriceInr: { type: Number, min: 50, max: 20000, default: null },
 
     weeklySchedule: [dayScheduleSchema],
     /** Off = students see no free times (existing sessions stay). */

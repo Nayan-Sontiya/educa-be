@@ -1,7 +1,8 @@
 // utils/bookingService.js — guidance sessions between students and industry experts / counsellors.
-// A student requests a free time slot → the professional accepts (sharing a video call link) or declines.
+// A student requests an open time slot → the professional accepts (sharing a video call link) or declines.
 // Either side can cancel before the start; the professional marks the session done afterwards.
-// Unanswered requests expire. Sessions are free for now (no payment).
+// Unanswered requests expire. Every session has the price the professional set; online payment comes later,
+// so new bookings stay "payment pending" and the student gets the video link only once paid.
 const mongoose = require("mongoose");
 const GuidanceSessionBooking = require("../models/GuidanceSessionBooking");
 const ProfessionalAvailability = require("../models/ProfessionalAvailability");
@@ -67,24 +68,28 @@ async function ownProfile(user) {
 const activeBookingsOf = (professionalId) =>
   GuidanceSessionBooking.find({ professionalId, status: { $in: ACTIVE_STATUSES } }).select("startAt durationMin").lean();
 
-/** GET slots: the professional's free times for the next two weeks. */
+/** GET slots: the professional's open times for the next two weeks. */
 async function slotsFor(kind, id, now = new Date()) {
   await expireStale(now);
   const { type, prof } = await findBookable(kind, id);
   const config = await ProfessionalAvailability.findOne({ userId: prof.userId }).lean();
-  const days = T.generateSlots(config, await activeBookingsOf(prof._id), now).map((d) => ({
+  // No price set = not bookable (there are no free sessions).
+  const days = (config?.sessionPriceInr ? T.generateSlots(config, await activeBookingsOf(prof._id), now) : []).map((d) => ({
     date: d.date,
     weekday: d.weekday,
     slots: d.slots.map((s) => ({ startAt: s.startAt, label: T.timeLabel(s.minutes) })),
   }));
   const total = days.reduce((n, d) => n + d.slots.length, 0);
+  const priceInr = config?.sessionPriceInr || null;
   let message = "";
-  if (!config || !T.hasWeeklyWindows(config)) message = `${prof.fullName} hasn't set their session times yet.`;
+  if (!priceInr) message = `${prof.fullName} isn't taking bookings yet.`;
+  else if (!config || !T.hasWeeklyWindows(config)) message = `${prof.fullName} hasn't set their session times yet.`;
   else if (config.acceptingBookings === false) message = `${prof.fullName} isn't taking new sessions right now.`;
-  else if (!total) message = `No free times in the next ${T.BOOKING_WINDOW_DAYS} days. Please check again later.`;
+  else if (!total) message = `No open times in the next ${T.BOOKING_WINDOW_DAYS} days. Please check again later.`;
   return {
     professional: { kind: KIND_OF[type], id: prof._id, name: prof.fullName, photo: prof.profilePhoto || "" },
     durationMin: config?.sessionDurationMin || 30,
+    priceInr,
     days,
     total,
     message,
@@ -115,6 +120,7 @@ async function createBooking(studentUserId, body = {}, now = new Date()) {
   }
 
   const config = await ProfessionalAvailability.findOne({ userId: prof.userId }).lean();
+  if (!config?.sessionPriceInr) throw new BookingError(409, `${prof.fullName} isn't taking bookings yet.`);
   if (!T.isBookable(config, await activeBookingsOf(prof._id), startAt, now)) {
     throw new BookingError(409, "That time is no longer free. Please choose another time.");
   }
@@ -128,6 +134,8 @@ async function createBooking(studentUserId, body = {}, now = new Date()) {
       professionalUserId: prof.userId,
       startAt,
       durationMin: config.sessionDurationMin || 30,
+      priceInr: config.sessionPriceInr,
+      paymentStatus: "Pending",
       topic,
       message,
       status: "Pending",
@@ -205,6 +213,7 @@ async function complete(user, id, now = new Date()) {
   const b = await loadOwn(user, id);
   if (b.status !== "Accepted") throw new BookingError(400, "Only accepted sessions can be marked as done.");
   if (b.startAt > now) throw new BookingError(400, "You can mark the session as done once it has started.");
+  if (!isSettled(b)) throw new BookingError(400, "The student hasn't paid for this session yet.");
   Object.assign(b, { status: "Completed", completedAt: now, slotLock: undefined });
   await b.save();
   return b;
@@ -228,8 +237,13 @@ function baseShape(b, now) {
     expiresAt: b.status === "Pending" ? b.expiresAt : null,
     createdAt: b.createdAt,
     hasEnded: endOf(b) <= now,
+    // Older bookings were free and have no price.
+    payment: b.priceInr ? { amountInr: b.priceInr, status: b.paymentStatus || "Pending" } : null,
   };
 }
+
+/** Free (older) or paid: the session can go ahead. */
+const isSettled = (b) => !b.priceInr || b.paymentStatus === "Paid";
 
 async function shapeForStudent(bookings, now = new Date()) {
   const byType = { industry_expert: [], counsellor: [] };
@@ -245,7 +259,8 @@ async function shapeForStudent(bookings, now = new Date()) {
     return {
       ...baseShape(b, now),
       professional: { kind: KIND_OF[b.professionalType], id: b.professionalId, name: p.fullName || "Removed profile", removed: !p.fullName, photo: p.profilePhoto || "", headline: p.headline || "" },
-      meetingLink: b.status === "Accepted" ? b.meetingLink : "",
+      // The video link is shared once the session is paid for.
+      meetingLink: b.status === "Accepted" && isSettled(b) ? b.meetingLink : "",
       canCancel: ACTIVE_STATUSES.includes(b.status) && b.startAt > now,
     };
   });
@@ -266,7 +281,7 @@ async function shapeForProfessional(bookings, now = new Date()) {
     meetingLink: b.meetingLink || "",
     canRespond: b.status === "Pending",
     canCancel: b.status === "Accepted" && b.startAt > now,
-    canComplete: b.status === "Accepted" && b.startAt <= now,
+    canComplete: b.status === "Accepted" && b.startAt <= now && isSettled(b),
   }));
 }
 
@@ -317,7 +332,7 @@ async function professionalCounts(professionalUserId, now = new Date()) {
     GuidanceSessionBooking.countDocuments({ professionalUserId: id, status: "Completed" }),
     ProfessionalAvailability.findOne({ userId: id }).lean(),
   ]);
-  return { pendingRequests: pending, upcomingSessions: upcoming, completedSessions: completed, hasSchedule: T.hasWeeklyWindows(config), acceptingBookings: config ? config.acceptingBookings !== false : true };
+  return { pendingRequests: pending, upcomingSessions: upcoming, completedSessions: completed, hasSchedule: T.hasWeeklyWindows(config), hasPrice: !!config?.sessionPriceInr, acceptingBookings: config ? config.acceptingBookings !== false : true };
 }
 
 module.exports = {

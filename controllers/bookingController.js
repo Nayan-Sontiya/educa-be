@@ -18,10 +18,10 @@ function handle(fn, failMessage) {
 
 // ----- Students -----
 
-/** GET /api/bookings/slots/:kind/:id — free times for the next two weeks */
+/** GET /api/bookings/slots/:kind/:id — open times for the next two weeks */
 exports.getSlots = handle(async (req, res) => {
   res.json({ success: true, data: await S.slotsFor(req.params.kind, req.params.id) });
-}, "Could not load free times.");
+}, "Could not load open times.");
 
 /** POST /api/bookings { kind, professionalId, startAt, topic, message } */
 exports.createBooking = handle(async (req, res) => {

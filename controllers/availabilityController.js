@@ -6,6 +6,7 @@ const T = require("../utils/bookingTime");
 const uid = (req) => req.user._id || req.user.id; // JWT payload carries `id`
 const DURATIONS = ProfessionalAvailability.schema.path("sessionDurationMin").options.enum;
 const GAPS = ProfessionalAvailability.schema.path("bufferTimeMin").options.enum;
+const PRICE = ProfessionalAvailability.schema.path("sessionPriceInr").options; // { min, max }
 const MAX_WINDOWS_PER_DAY = 3;
 const MAX_BLOCKED_DATES = 60;
 const BLOCK_AHEAD_DAYS = 90;
@@ -23,6 +24,7 @@ function shapeConfig(config) {
     sessionDurationMin: config?.sessionDurationMin || 30,
     bufferTimeMin: config?.bufferTimeMin ?? 15,
     maxSessionsPerDay: config?.maxSessionsPerDay || 4,
+    sessionPriceInr: config?.sessionPriceInr ?? null,
     acceptingBookings: config ? config.acceptingBookings !== false : true,
     blockedDates: [...(config?.blockedDates || [])].filter((d) => d >= T.dayKey(new Date())).sort(),
   };
@@ -41,7 +43,7 @@ async function preview(config, userId, now = new Date()) {
 }
 
 function options() {
-  return { durations: DURATIONS, gaps: GAPS, earliest: T.toHHMM(T.EARLIEST_MIN), latest: T.toHHMM(T.LATEST_MIN), maxWindowsPerDay: MAX_WINDOWS_PER_DAY, blockAheadDays: BLOCK_AHEAD_DAYS };
+  return { durations: DURATIONS, gaps: GAPS, earliest: T.toHHMM(T.EARLIEST_MIN), latest: T.toHHMM(T.LATEST_MIN), maxWindowsPerDay: MAX_WINDOWS_PER_DAY, blockAheadDays: BLOCK_AHEAD_DAYS, price: { min: PRICE.min, max: PRICE.max } };
 }
 
 /** GET /api/availability */
@@ -51,7 +53,7 @@ exports.getAvailability = async (req, res) => {
     const config = await ProfessionalAvailability.findOne({ userId }).lean();
     res.json({
       success: true,
-      data: { config: shapeConfig(config), hasSchedule: T.hasWeeklyWindows(config), preview: await preview(config, userId), options: options() },
+      data: { config: shapeConfig(config), hasSchedule: T.hasWeeklyWindows(config), hasPrice: !!config?.sessionPriceInr, preview: await preview(config, userId), options: options() },
     });
   } catch (err) {
     console.error("getAvailability error:", err);
@@ -82,7 +84,7 @@ function parseSchedule(input) {
   });
 }
 
-/** PUT /api/availability { weeklySchedule, sessionDurationMin, bufferTimeMin, maxSessionsPerDay, acceptingBookings, blockedDates } */
+/** PUT /api/availability { weeklySchedule, sessionDurationMin, bufferTimeMin, maxSessionsPerDay, sessionPriceInr, acceptingBookings, blockedDates } */
 exports.saveAvailability = async (req, res) => {
   try {
     const body = req.body || {};
@@ -100,6 +102,14 @@ exports.saveAvailability = async (req, res) => {
       const n = Number(body.maxSessionsPerDay);
       if (!Number.isInteger(n) || n < 1 || n > 12) throw new InputError("Sessions per day must be from 1 to 12.");
       set.maxSessionsPerDay = n;
+    }
+    if (body.sessionPriceInr !== undefined) {
+      const raw = String(body.sessionPriceInr ?? "").replace(/[₹,\s]/g, "");
+      const price = Number(raw);
+      if (!raw || !Number.isInteger(price) || price < PRICE.min || price > PRICE.max) {
+        throw new InputError(`Set a session price in whole rupees, from ₹${PRICE.min} to ₹${PRICE.max.toLocaleString("en-IN")}.`);
+      }
+      set.sessionPriceInr = price;
     }
     if (body.acceptingBookings !== undefined) set.acceptingBookings = Boolean(body.acceptingBookings);
     if (body.blockedDates !== undefined) {
@@ -121,7 +131,7 @@ exports.saveAvailability = async (req, res) => {
     ).lean();
     res.json({
       success: true,
-      data: { config: shapeConfig(config), hasSchedule: T.hasWeeklyWindows(config), preview: await preview(config, userId), options: options() },
+      data: { config: shapeConfig(config), hasSchedule: T.hasWeeklyWindows(config), hasPrice: !!config?.sessionPriceInr, preview: await preview(config, userId), options: options() },
       message: "Session times saved. Sessions already booked are not changed.",
     });
   } catch (err) {
