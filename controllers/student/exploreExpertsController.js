@@ -1,6 +1,6 @@
 // controllers/student/exploreExpertsController.js
 // Meet Industry Experts (student): experts suggested for the locked career, search across all experts,
-// the expert's profile with ratings & reviews, and their posts with like / dislike.
+// the expert's profile with ratings & reviews, and their posts with likes.
 // The link between a career and an expert is the profession: careers list professions
 // (CareerCatalog.professionIds) and every expert picks one profession at registration.
 // Only experts verified by the super admin are shown.

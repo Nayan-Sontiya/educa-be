@@ -1,5 +1,5 @@
 // User Story 6: Meet Industry Experts — experts suggested for the locked career (linked by profession),
-// search across all verified experts, the expert profile with ratings & reviews, and posts with like / dislike.
+// search across all verified experts, the expert profile with ratings & reviews, and posts with likes (no dislike).
 const { test, before, after, describe } = require("node:test");
 const assert = require("node:assert/strict");
 const h = require("../helpers/harness");
@@ -174,7 +174,7 @@ describe("Meet Industry Experts", () => {
     assert.equal(end.rating.average, base.average);
   });
 
-  test("Posts: the expert's feed with like / dislike, one reaction per student, shown in Career Journey too", async () => {
+  test("Posts: the expert's feed with likes (no dislike), one like per student, shown in Career Journey too", async () => {
     const a = await student({ lock: "software_engineer" });
     const b = await student({ name: "Aman Gupta" });
     const arjun = await expertByName("Arjun Mehta");
@@ -191,34 +191,33 @@ describe("Meet Industry Experts", () => {
       assert.equal(r.status, 200, JSON.stringify(r.data));
       return r.data.data;
     };
-    assert.deepEqual(
-      (({ likesCount, dislikesCount, myReaction }) => ({ likesCount, dislikesCount, myReaction }))(await react(a, "like")),
-      { likesCount: 1, dislikesCount: 0, myReaction: 1 }
-    );
+    assert.deepEqual(await react(a, "like"), { postId: String(post.postId), likesCount: 1, myReaction: 1 });
     await react(a, "like"); // repeating does not double count
-    let r = await react(b, "dislike");
+    let r = await react(b, "like");
+    assert.equal(r.likesCount, 2);
+    r = await react(b, "none"); // unlike
     assert.equal(r.likesCount, 1);
-    assert.equal(r.dislikesCount, 1);
-    r = await react(a, "dislike"); // switching
-    assert.equal(r.likesCount, 0);
-    assert.equal(r.dislikesCount, 2);
-    r = await react(b, "none");
-    assert.equal(r.dislikesCount, 1);
-    assert.equal((await h.put(`${E}/posts/${post.postId}/reaction`, { reaction: "love" }, { token: a.token })).status, 400);
+    for (const reaction of ["dislike", -1, "love"]) {
+      assert.equal((await h.put(`${E}/posts/${post.postId}/reaction`, { reaction }, { token: b.token })).status, 400, String(reaction));
+    }
+    assert.equal(await h.model("PostReaction").countDocuments({ postId: post.postId }), 1);
 
     const again = (await get(a, `/${arjun._id}/posts`)).posts.find((p) => String(p.postId) === String(post.postId));
-    assert.equal(again.myReaction, -1);
-    assert.equal(again.dislikesCount, 1);
+    assert.equal(again.myReaction, 1);
+    assert.equal(again.likesCount, 1);
+    assert.equal(again.dislikesCount, undefined);
     assert.equal((await get(b, `/${arjun._id}/posts`)).posts.find((p) => String(p.postId) === String(post.postId)).myReaction, 0);
 
     // Same counts and reaction in Career Journey's News & Updates.
     const journey = await h.get("/api/career-journey/updates", { token: a.token });
     assert.equal(journey.status, 200, JSON.stringify(journey.data));
     const jp = journey.data.data.updates.find((u) => String(u.postId) === String(post.postId));
-    assert.equal(jp.myReaction, -1);
-    assert.equal(jp.dislikesCount, 1);
+    assert.equal(jp.myReaction, 1);
+    assert.equal(jp.likesCount, 1);
+    assert.equal(jp.dislikesCount, undefined);
     const one = await h.get(`/api/career-journey/updates/${post.postId}`, { token: a.token });
-    assert.equal(one.data.data.myReaction, -1);
+    assert.equal(one.data.data.myReaction, 1);
+    assert.equal(one.data.data.dislikesCount, undefined);
 
     // When the super admin deletes a student account, their reviews and reactions go with it.
     const c = await student({ name: "Temp Kid" });
@@ -232,7 +231,7 @@ describe("Meet Industry Experts", () => {
     assert.equal(withoutC.ratingCount, withC.ratingCount - 1);
     assert.equal(await h.model("ProfileReview").countDocuments({ userId: c.user._id }), 0);
     assert.equal(await h.model("PostReaction").countDocuments({ userId: c.user._id }), 0);
-    assert.equal((await h.model("ExpertPost").findById(post.postId).lean()).likesCount, 0);
+    assert.equal((await h.model("ExpertPost").findById(post.postId).lean()).likesCount, 1); // only student a's like is left
 
     // Posts of an expert who is no longer verified cannot be reacted to.
     await h.model("IndustryExpert").updateOne({ _id: arjun._id }, { verificationStatus: "Suspended" });

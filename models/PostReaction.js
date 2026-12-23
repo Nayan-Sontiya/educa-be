@@ -1,6 +1,6 @@
 // models/PostReaction.js
-// A student's like (1) or dislike (-1) on an industry expert's or counsellor's post. One per student per post.
-// The post keeps likesCount / dislikesCount in step (see utils/postReactions.js).
+// A student's like on an industry expert's or counsellor's post. One per student per post.
+// The post keeps likesCount in step (see utils/postReactions.js).
 const mongoose = require("mongoose");
 
 const postReactionSchema = new mongoose.Schema(
@@ -8,7 +8,7 @@ const postReactionSchema = new mongoose.Schema(
     postType: { type: String, enum: ["expert", "counsellor"], required: true },
     postId: { type: mongoose.Schema.Types.ObjectId, required: true },
     userId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
-    value: { type: Number, enum: [1, -1], required: true },
+    value: { type: Number, enum: [1], default: 1 }, // likes only (dislikes were removed)
   },
   { timestamps: true }
 );

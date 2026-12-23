@@ -158,7 +158,7 @@ describe("Industry expert account", () => {
     const s1 = await h.createUser("student");
     const s2 = await h.createUser("student");
     await h.put(`/api/explore-experts/posts/${postId}/reaction`, { reaction: "like" }, { token: s1.token });
-    await h.put(`/api/explore-experts/posts/${postId}/reaction`, { reaction: "dislike" }, { token: s2.token });
+    await h.put(`/api/explore-experts/posts/${postId}/reaction`, { reaction: "like" }, { token: s2.token });
 
     const edited = await h.put(`${D}/posts/${postId}`, { title: "Learn SQL first!", description: "It is used everywhere.", category: "Career Guidance" }, { token });
     assert.equal(edited.status, 200, JSON.stringify(edited.data));
@@ -166,10 +166,10 @@ describe("Industry expert account", () => {
     assert.ok(list.categories.includes("Skill Development"));
     assert.deepEqual(
       list.data.map((p) => [p.title, p.category, p.likesCount, p.dislikesCount]),
-      [["Learn SQL first!", "Career Guidance", 1, 1]]
+      [["Learn SQL first!", "Career Guidance", 2, undefined]]
     );
     const ov = (await h.get(`${D}/overview`, { token })).data.data.overview;
-    assert.deepEqual([ov.totalCommunityPosts, ov.totalLikes, ov.totalDislikes], [1, 1, 1]);
+    assert.deepEqual([ov.totalCommunityPosts, ov.totalLikes, ov.totalDislikes], [1, 2, undefined]);
 
     // Another expert cannot edit or delete it.
     const other = await approvedExpert();

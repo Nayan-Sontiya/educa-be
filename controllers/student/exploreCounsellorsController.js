@@ -1,6 +1,6 @@
 // controllers/student/exploreCounsellorsController.js
 // Counsellors (student): every verified counsellor (best rated first) with search and filters,
-// the counsellor's profile with ratings & reviews, and their posts with like / dislike.
+// the counsellor's profile with ratings & reviews, and their posts with likes.
 // Counsellors are not suggested by career: they help with streams, exams, stress and admissions for everyone.
 const Counsellor = require("../../models/Counsellor");
 const CounsellorPost = require("../../models/CounsellorPost");

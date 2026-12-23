@@ -113,7 +113,6 @@ function shapeOwnPost(p) {
     description: p.description,
     category: p.category,
     likesCount: p.likesCount || 0,
-    dislikesCount: p.dislikesCount || 0,
     publishedAt: p.publishedAt || p.createdAt,
     updatedAt: p.updatedAt,
   };
@@ -163,7 +162,7 @@ function makeProfessionalDashboard({ Model, PostModel, ownerField, kind, checkli
       professionalCounts(doc.userId),
       PostModel.aggregate([
         { $match: { [ownerField]: doc._id } },
-        { $group: { _id: null, posts: { $sum: 1 }, likes: { $sum: "$likesCount" }, dislikes: { $sum: "$dislikesCount" } } },
+        { $group: { _id: null, posts: { $sum: 1 }, likes: { $sum: "$likesCount" } } },
       ]),
     ]);
     return {
@@ -172,7 +171,6 @@ function makeProfessionalDashboard({ Model, PostModel, ownerField, kind, checkli
       profileViewsCount: doc.profileViewsCount || 0,
       totalCommunityPosts: postStats?.posts || 0,
       totalLikes: postStats?.likes || 0,
-      totalDislikes: postStats?.dislikes || 0,
       ratingAverage: doc.ratingAverage || 0,
       ratingCount: doc.ratingCount || 0,
       ...sessions,
@@ -260,7 +258,7 @@ function makeProfessionalDashboard({ Model, PostModel, ownerField, kind, checkli
       }
     },
 
-    /** DELETE /posts/:id — also removes the post's likes and dislikes */
+    /** DELETE /posts/:id — also removes the post's likes */
     async deletePost(req, res) {
       try {
         const doc = await mine(req, res);

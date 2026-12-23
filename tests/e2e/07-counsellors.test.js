@@ -1,5 +1,5 @@
 // User Story 7: Counsellors — every verified counsellor (no career suggestions) with search and filters,
-// the counsellor profile with ratings & reviews, and their posts with like / dislike.
+// the counsellor profile with ratings & reviews, and their posts with likes.
 const { test, before, after, describe } = require("node:test");
 const assert = require("node:assert/strict");
 const h = require("../helpers/harness");
@@ -132,7 +132,7 @@ describe("Counsellors", () => {
     assert.equal((await get(s, `/${sunita._id}`)).myReview, null);
   });
 
-  test("Counsellor posts: category filter and like / dislike per student", async () => {
+  test("Counsellor posts: category filter and likes per student (no dislike)", async () => {
     const a = await student();
     const b = await student("Aman Gupta");
     const sunita = await byName("Dr. Sunita Rao");
@@ -146,10 +146,12 @@ describe("Counsellors", () => {
     assert.equal((await react(a, "like")).likesCount, 1);
     const r = await react(b, "like");
     assert.equal(r.likesCount, 2);
-    assert.equal((await react(a, "dislike")).dislikesCount, 1);
+    assert.equal((await h.put(`${C}/posts/${post.postId}/reaction`, { reaction: "dislike" }, { token: a.token })).status, 400);
+    assert.equal((await react(a, "none")).likesCount, 1);
     const again = (await get(a, `/${sunita._id}/posts`)).posts.find((p) => String(p.postId) === String(post.postId));
-    assert.equal(again.myReaction, -1);
+    assert.equal(again.myReaction, 0);
     assert.equal(again.likesCount, 1);
+    assert.equal(again.dislikesCount, undefined);
 
     // An expert's post cannot be reacted to through the counsellor endpoint.
     const expertPost = await h.model("ExpertPost").findOne().lean();

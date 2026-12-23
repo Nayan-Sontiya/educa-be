@@ -1,5 +1,5 @@
 // controllers/student/profileFeedback.js
-// Reviews, posts and post likes/dislikes on an industry expert's or counsellor's profile (student app).
+// Reviews, posts and post likes on an industry expert's or counsellor's profile (student app).
 // Both features use the same handlers; only the models and the "visible person" rule differ.
 const mongoose = require("mongoose");
 const reviews = require("../../utils/profileReviews");
@@ -26,7 +26,6 @@ function shapePost(p, myReaction) {
     videoUrl: p.videoUrl || "",
     publishedAt: p.publishedAt,
     likesCount: p.likesCount || 0,
-    dislikesCount: p.dislikesCount || 0,
     myReaction: myReaction || 0,
   };
 }
@@ -115,11 +114,11 @@ function makeProfileFeedback({ kind, Model, PostModel, ownerField, param, notFou
       res.json({ success: true, data: { posts: posts.map((p) => shapePost(p, mine[String(p._id)])), page, total, hasMore: page * POSTS_PAGE < total } });
     }),
 
-    /** PUT /posts/:postId/reaction { reaction: "like" | "dislike" | "none" } */
+    /** PUT /posts/:postId/reaction { reaction: "like" | "none" } */
     reactToPost: async (req, res) => {
       try {
         const value = reactions.parseReaction(req.body?.reaction);
-        if (value === undefined) return res.status(400).json({ success: false, message: "Reaction must be like, dislike or none." });
+        if (value === undefined) return res.status(400).json({ success: false, message: "Reaction must be like or none." });
         if (!mongoose.isValidObjectId(req.params.postId)) return res.status(404).json({ success: false, message: "This post was not found." });
         const post = await PostModel.findById(req.params.postId).select(ownerField).lean();
         const visible = post && (await Model.exists({ _id: post[ownerField], ...VISIBLE }));
