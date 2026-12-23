@@ -90,6 +90,8 @@ const userSchema = new mongoose.Schema(
     },
     /** Platform super admin can block sign-in and API access */
     isBlocked: { type: Boolean, default: false },
+    /** A parent or teacher asked to delete the account; it is locked until the school decides (AccountDeletionRequest). */
+    deletionRequestedAt: { type: Date },
     schoolId: { type: mongoose.Schema.Types.ObjectId, ref: "School" },
     collegeId: { type: mongoose.Schema.Types.ObjectId, ref: "College" },
     isOnboarded: { type: Boolean, default: false },

@@ -11,6 +11,7 @@ const { sendMail } = require("../utils/mail");
 const { maskPhone } = require("../utils/mobileOtpService");
 const { removeUserFeedback } = require("../utils/profileReviews");
 const { PROFESSIONAL_ROLES, removeProfessional } = require("../utils/professionalAccount");
+const { removeStudent } = require("../utils/accountDeletion");
 const {
   normalize10,
   verifyFirebasePhoneIdToken,
@@ -688,6 +689,9 @@ exports.adminDeleteUser = async (req, res) => {
     if (PROFESSIONAL_ROLES.includes(target.role)) {
       // Experts and counsellors: profile, posts, reviews, schedule and open sessions go too.
       await removeProfessional(target);
+    } else if (target.role === "student") {
+      // Career data (profiles, journey, discovery), reviews, likes and open sessions go too.
+      await removeStudent(target);
     } else {
       await User.findByIdAndDelete(req.params.id);
       // Reviews and likes the user gave to experts / counsellors go with the account.

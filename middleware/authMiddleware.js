@@ -9,6 +9,7 @@ const {
   getSchoolBillingAccess,
 } = require("../utils/subscriptionAccess");
 const { assertParentCanAuthenticate } = require("../utils/pendingStudentAccess");
+const { lockedResponse } = require("../utils/accountDeletion");
 
 /**
  * School admin can reach subscription checkout and minimal profile routes when access is blocked
@@ -33,6 +34,8 @@ function billingBlockProfileRead(req) {
 
 function bypassesSchoolBillingBlock(req, role) {
   if (billingBlockProfileRead(req)) return true;
+  // Deleting your own account must work even when the school hasn't paid.
+  if ((req.originalUrl || req.url || "").split("?")[0] === "/api/users/me/delete") return true;
   if (role === "school_admin" && schoolAdminSubscriptionRecoveryPaths(req, role)) return true;
   return false;
 }
@@ -53,6 +56,9 @@ const protect = async (req, res, next) => {
     }
     if (user.isBlocked === true) {
       return res.status(403).json({ message: "Your account has been blocked" });
+    }
+    if (user.deletionRequestedAt) {
+      return res.status(403).json(await lockedResponse(user));
     }
 
     if (user.role === "parent") {

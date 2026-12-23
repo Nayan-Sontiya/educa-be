@@ -274,6 +274,9 @@ exports.loginUser = async (req, res) => {
     if (user.isBlocked === true) {
       return res.status(403).json({ message: "Your account has been blocked" });
     }
+    if (user.deletionRequestedAt) {
+      return res.status(403).json(await require("../utils/accountDeletion").lockedResponse(user));
+    }
 
     if (user.role === "parent") {
       const parentAccess = await assertParentCanAuthenticate(user._id);
