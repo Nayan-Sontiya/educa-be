@@ -39,7 +39,6 @@ connectDB();
 app.use("/api/auth", require("./routes/authRoutes"));
 app.use("/api/schools", require("./routes/schoolRoutes"));
 app.use("/api/colleges", require("./routes/collegeRoutes"));
-app.use("/api/college-posts", require("./routes/collegePostRoutes"));
 app.use("/api/experts/dashboard", require("./routes/expertDashboardRoutes"));
 app.use("/api/experts", require("./routes/expertRoutes"));
 app.use("/api/counsellors/dashboard", require("./routes/counsellorDashboardRoutes"));

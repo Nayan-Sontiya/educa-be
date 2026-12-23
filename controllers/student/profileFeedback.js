@@ -1,6 +1,6 @@
 // controllers/student/profileFeedback.js
-// Reviews, posts and post likes on an industry expert's or counsellor's profile (student app).
-// Both features use the same handlers; only the models and the "visible person" rule differ.
+// Reviews, posts and post likes on an industry expert's, counsellor's or college's page (student app).
+// All three use the same handlers; only the models and the "visible" rules differ.
 const mongoose = require("mongoose");
 const reviews = require("../../utils/profileReviews");
 const reactions = require("../../utils/postReactions");
@@ -32,14 +32,16 @@ function shapePost(p, myReaction) {
 }
 
 /**
- * @param kind        "expert" | "counsellor" (ProfileReview.targetType and PostReaction.postType)
- * @param Model       IndustryExpert | Counsellor
- * @param PostModel   ExpertPost | CounsellorPost
- * @param ownerField  the post's field pointing to the person ("expertId" | "counsellorId")
+ * @param kind        "expert" | "counsellor" | "college" (ProfileReview.targetType and PostReaction.postType)
+ * @param Model       IndustryExpert | Counsellor | College
+ * @param PostModel   ExpertPost | CounsellorPost | CollegePost
+ * @param ownerField  the post's field pointing to the person ("expertId" | "counsellorId" | "collegeId")
  * @param param       route parameter holding the person's id
  * @param notFound    message when the person is not found or not verified
+ * @param postFilter  extra condition for posts students may see (college posts: published only)
+ * @param sessions    whether the person takes paid sessions (experts and counsellors)
  */
-function makeProfileFeedback({ kind, Model, PostModel, ownerField, param, notFound }) {
+function makeProfileFeedback({ kind, Model, PostModel, ownerField, param, notFound, postFilter = {}, sessions = true }) {
   const VISIBLE = { verificationStatus: "Verified" };
   const categories = PostModel.schema.path("category").enumValues;
 
@@ -65,19 +67,20 @@ function makeProfileFeedback({ kind, Model, PostModel, ownerField, param, notFou
       reviews.ratingSummary(kind, person._id),
       reviews.myReview(kind, person._id, userId),
       reviews.listReviews(kind, person._id, userId, { page: 1, limit: 5 }),
-      PostModel.countDocuments({ [ownerField]: person._id }),
-      PostModel.distinct("category", { [ownerField]: person._id }),
-      ProfessionalAvailability.findOne({ userId: person.userId }).select("sessionPriceInr sessionDurationMin").lean(),
+      PostModel.countDocuments({ [ownerField]: person._id, ...postFilter }),
+      PostModel.distinct("category", { [ownerField]: person._id, ...postFilter }),
+      sessions ? ProfessionalAvailability.findOne({ userId: person.userId }).select("sessionPriceInr sessionDurationMin").lean() : null,
     ]);
+    const extras = { rating, myReview, reviews: firstReviews, postsCount, postCategories: categories.filter((c) => used.includes(c)) };
+    if (!sessions) return extras;
     // Price of a session; null = not taking bookings yet.
-    const session = { priceInr: availability?.sessionPriceInr || null, durationMin: availability?.sessionDurationMin || 30 };
-    return { rating, myReview, reviews: firstReviews, postsCount, postCategories: categories.filter((c) => used.includes(c)), session };
+    return { ...extras, session: { priceInr: availability?.sessionPriceInr || null, durationMin: availability?.sessionDurationMin || 30 } };
   }
 
   /** Number of posts per person, for list cards. */
   async function postCounts(ids) {
     if (!ids.length) return {};
-    const rows = await PostModel.aggregate([{ $match: { [ownerField]: { $in: ids } } }, { $group: { _id: `$${ownerField}`, n: { $sum: 1 } } }]);
+    const rows = await PostModel.aggregate([{ $match: { [ownerField]: { $in: ids }, ...postFilter } }, { $group: { _id: `$${ownerField}`, n: { $sum: 1 } } }]);
     return Object.fromEntries(rows.map((r) => [String(r._id), r.n]));
   }
 
@@ -107,7 +110,7 @@ function makeProfileFeedback({ kind, Model, PostModel, ownerField, param, notFou
 
     /** GET /:id/posts?category=&page= — the person's community feed */
     getPosts: withPerson("Could not load posts.", async (req, res, person) => {
-      const query = { [ownerField]: person._id };
+      const query = { [ownerField]: person._id, ...postFilter };
       if (categories.includes(req.query.category)) query.category = req.query.category;
       const page = pageOf(req.query.page);
       const [posts, total] = await Promise.all([
@@ -124,7 +127,7 @@ function makeProfileFeedback({ kind, Model, PostModel, ownerField, param, notFou
         const value = reactions.parseReaction(req.body?.reaction);
         if (value === undefined) return res.status(400).json({ success: false, message: "Reaction must be like or none." });
         if (!mongoose.isValidObjectId(req.params.postId)) return res.status(404).json({ success: false, message: "This post was not found." });
-        const post = await PostModel.findById(req.params.postId).select(ownerField).lean();
+        const post = await PostModel.findOne({ _id: req.params.postId, ...postFilter }).select(ownerField).lean();
         const visible = post && (await Model.exists({ _id: post[ownerField], ...VISIBLE }));
         if (!visible) return res.status(404).json({ success: false, message: "This post was not found." });
         res.json({ success: true, data: await reactions.react(kind, post._id, uid(req), value) });

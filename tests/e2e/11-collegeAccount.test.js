@@ -150,30 +150,4 @@ describe("College account", () => {
     assert.notEqual((await h.get(`/api/colleges/public/${collegeId}`)).status, 200);
     assert.equal((await h.get(`/api/colleges/admin?search=${encodeURIComponent("((")}`, { token: admin.token })).status, 200);
   });
-
-  test("College posts: owners are found correctly, the feed hides unapproved colleges and contact details, likes work", async () => {
-    const a = await approvedCollege({ collegeName: "Gamma College" });
-    const b = await approvedCollege({ collegeName: "Delta College" });
-    const post = await h.post("/api/college-posts", { title: "Admissions open", description: "Apply by June.", category: "Admission Update" }, { token: a.token });
-    assert.ok([200, 201].includes(post.status), JSON.stringify(post.data));
-    const postId = post.data.data._id;
-    assert.equal((await h.get("/api/college-posts/admin", { token: b.token })).data.data.length, 0);
-    assert.equal((await h.del(`/api/college-posts/${postId}`, { token: b.token })).status, 404);
-
-    const feed = (await h.get("/api/college-posts/feed")).data.data;
-    const mine = feed.find((p) => p._id === postId);
-    assert.ok(mine);
-    assert.equal(mine.collegeId.officialEmail, undefined);
-    assert.equal(mine.likedUserIds, undefined);
-
-    const s = await h.createUser("student");
-    const like = await h.post(`/api/college-posts/${postId}/interact`, { action: "like" }, { token: s.token });
-    assert.equal(like.data.data.isLiked, true);
-    assert.equal(like.data.data.likesCount, 1);
-    const unlike = await h.post(`/api/college-posts/${postId}/interact`, { action: "like" }, { token: s.token });
-    assert.equal(unlike.data.data.isLiked, false);
-
-    await h.model("College").updateOne({ _id: a.collegeId }, { verificationStatus: "Suspended" });
-    assert.ok(!(await h.get("/api/college-posts/feed")).data.data.some((p) => p._id === postId));
-  });
 });

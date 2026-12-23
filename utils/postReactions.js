@@ -1,12 +1,13 @@
 // utils/postReactions.js
-// Likes on industry expert and counsellor posts (there is no dislike). A student likes a post at most once;
+// Likes on industry expert, counsellor and college posts (there is no dislike). A student likes a post at most once;
 // the post's likesCount is recounted after every change so it never drifts.
 const mongoose = require("mongoose");
 const PostReaction = require("../models/PostReaction");
 const ExpertPost = require("../models/ExpertPost");
 const CounsellorPost = require("../models/CounsellorPost");
+const CollegePost = require("../models/CollegePost");
 
-const POST_MODELS = { expert: ExpertPost, counsellor: CounsellorPost };
+const POST_MODELS = { expert: ExpertPost, counsellor: CounsellorPost, college: CollegePost };
 
 async function recount(postType, postId) {
   const likesCount = await PostReaction.countDocuments({ postType, postId: new mongoose.Types.ObjectId(String(postId)), value: 1 });

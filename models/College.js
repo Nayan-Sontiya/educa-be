@@ -123,6 +123,15 @@ const collegeSchema = new mongoose.Schema(
       brochurePdfUrl: { type: String },
     },
 
+    /** Admissions tag students see: "open" | "closed"; null = the college hasn't said. */
+    admissionStatus: { type: String, enum: ["open", "closed", null], default: null },
+    /** e.g. "Apply by 30 June for B.Tech" */
+    admissionNote: { type: String, default: "", trim: true, maxlength: 200 },
+
+    /** Kept in step with visible ProfileReview rows (targetType "college"). */
+    ratingAverage: { type: Number, default: 0 },
+    ratingCount: { type: Number, default: 0 },
+
     profileCompletionPercent: {
       type: Number,
       default: 0,

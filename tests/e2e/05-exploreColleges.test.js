@@ -147,7 +147,9 @@ describe("Explore Colleges", () => {
     assert.ok(c.courses.every((x) => x.feePerYear && x.duration && x.eligibility));
     assert.ok(c.campus.facilities.length && c.placements.topRecruiters.length && c.fees.scholarshipInfo);
     assert.equal(c.createdBy, undefined);
-    assert.deepEqual(d.posts.map((p) => p.title), ["Admissions open"]);
+    assert.equal(d.postsCount, 1, "drafts are not counted");
+    const posts = await get(s, `/${college._id}/posts`);
+    assert.deepEqual(posts.posts.map((p) => p.title), ["Admissions open"]);
   });
 
   test("Super admin links courses to a route; suggestions follow; bad courses are rejected", async () => {

@@ -1,13 +1,16 @@
 // controllers/collegeAccountController.js — the logged-in college admin's own college (app workspace):
 // profile with a completion checklist, courses from the fixed course list, fees, campus, placements,
-// and logo / cover / gallery photos. Name, city, state and email are fixed after approval (support changes them).
+// logo / cover / gallery photos, the admissions open/closed tag, its community posts and the reviews students wrote.
+// Name, city, state and email are fixed after approval (support changes them).
 const College = require("../models/College");
+const CollegePost = require("../models/CollegePost");
 const User = require("../models/User");
 const { COURSES, COURSE_BY_ID, LEVEL_LABELS } = require("../utils/courses");
 const { cleanList, cleanUrl } = require("../utils/expertProfileFields");
-const { uid, InputError, fail, completionOf, deleteOldPhoto, uploadImage } = require("../utils/professionalDashboard");
+const { uid, InputError, fail, completionOf, deleteOldPhoto, uploadImage, makeOwnFeedHandlers } = require("../utils/professionalDashboard");
 
 const COLLEGE_TYPES = College.schema.path("collegeType").enumValues.filter(Boolean);
+const ADMISSION_STATUSES = College.schema.path("admissionStatus").enumValues.filter(Boolean);
 const MAX_COURSES = 40;
 const MAX_GALLERY = 12;
 const MAX_VIDEOS = 5;
@@ -52,6 +55,7 @@ function shape(c) {
 
 async function respond(res, college, message) {
   const c = completionOf(checklist(college));
+  const [postStats] = await CollegePost.aggregate([{ $match: { collegeId: college._id } }, { $group: { _id: null, posts: { $sum: 1 }, likes: { $sum: "$likesCount" } } }]);
   if (college.profileCompletionPercent !== c.percent) {
     await College.updateOne({ _id: college._id }, { $set: { profileCompletionPercent: c.percent } }, { timestamps: false });
     college.profileCompletionPercent = c.percent;
@@ -61,9 +65,18 @@ async function respond(res, college, message) {
     message,
     data: {
       college: shape(college),
-      overview: { profileCompletionPercent: c.percent, missingProfileItems: c.missing },
+      overview: {
+        profileCompletionPercent: c.percent,
+        missingProfileItems: c.missing,
+        ratingAverage: college.ratingAverage || 0,
+        ratingCount: college.ratingCount || 0,
+        totalPosts: postStats?.posts || 0,
+        totalLikes: postStats?.likes || 0,
+      },
       options: {
         collegeTypes: COLLEGE_TYPES,
+        admissionStatuses: ADMISSION_STATUSES,
+        postCategories: CollegePost.schema.path("category").enumValues,
         courses: COURSES.map(({ id, name, level, group }) => ({ id, name, level, levelLabel: LEVEL_LABELS[level], group })),
         limits: { courses: MAX_COURSES, gallery: MAX_GALLERY, videos: MAX_VIDEOS },
       },
@@ -121,6 +134,12 @@ function profileUpdate(body) {
     if (y && (!/^\d{4}$/.test(y) || year < 1800 || year > new Date().getFullYear())) throw new InputError("Year established must be a year like 1998.");
     set.yearEstablished = y;
   }
+  if (body.admissionStatus !== undefined) {
+    const status = body.admissionStatus || null;
+    if (status && !ADMISSION_STATUSES.includes(status)) throw new InputError("Admissions must be open or closed.");
+    set.admissionStatus = status;
+  }
+  t("admissionNote", "the admissions note", 200);
   if (body.collegeType !== undefined) {
     const type = body.collegeType || null;
     if (type && !COLLEGE_TYPES.includes(type)) throw new InputError("Choose the type of college from the list.");
@@ -261,3 +280,11 @@ exports.removeMyCollegePhoto = async (req, res) => {
     fail(res, err, "Could not remove the photo.");
   }
 };
+
+/* Own community posts (GET/POST /me/posts, PUT/DELETE /me/posts/:id) and reviews (GET /me/reviews?page=). */
+const feed = makeOwnFeedHandlers({ mine: myCollege, PostModel: CollegePost, ownerField: "collegeId", kind: "college" });
+exports.listMyPosts = feed.listPosts;
+exports.createMyPost = feed.createPost;
+exports.updateMyPost = feed.updatePost;
+exports.deleteMyPost = feed.deletePost;
+exports.listMyReviews = feed.listReviews;

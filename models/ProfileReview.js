@@ -1,14 +1,14 @@
 // models/ProfileReview.js
-// A student's star rating and review of an industry expert or a counsellor.
+// A student's star rating and review of an industry expert, a counsellor or a college.
 // One review per student per person (the student can edit or delete it). The super admin can hide a review.
 const mongoose = require("mongoose");
 
-const TARGET_TYPES = ["expert", "counsellor"];
+const TARGET_TYPES = ["expert", "counsellor", "college"];
 
 const profileReviewSchema = new mongoose.Schema(
   {
     targetType: { type: String, enum: TARGET_TYPES, required: true },
-    /** IndustryExpert._id or Counsellor._id */
+    /** IndustryExpert._id, Counsellor._id or College._id */
     targetId: { type: mongoose.Schema.Types.ObjectId, required: true },
     /** The student who wrote it. Empty only for sample reviews added by a seed script. */
     userId: { type: mongoose.Schema.Types.ObjectId, ref: "User" },

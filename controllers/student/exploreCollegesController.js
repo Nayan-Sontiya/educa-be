@@ -1,6 +1,7 @@
 // controllers/student/exploreCollegesController.js
 // Explore Colleges (student): colleges suggested for the locked career, search across all colleges
-// (name, location, course) and college details. Only colleges verified by the super admin are shown.
+// (name, location, course, admissions open), college details with ratings & reviews, and the college's posts with likes.
+// Only colleges verified by the super admin are shown.
 // The link between a career and a college is the course: career routes list courses
 // (AcademicPathwayCatalog.routes.courseIds) and colleges list the courses they offer.
 const College = require("../../models/College");
@@ -11,6 +12,7 @@ const StudentCareerProfile = require("../../models/StudentCareerProfile");
 const CareerCatalog = require("../../models/CareerCatalog");
 const { COURSES, COURSE_BY_ID, courseName } = require("../../utils/courses");
 const { CLASS_BY_ID, eligibleStreams } = require("../../utils/streams");
+const { makeProfileFeedback } = require("./profileFeedback");
 
 const VISIBLE = { verificationStatus: "Verified" };
 const PAGE_SIZE = 20;
@@ -28,6 +30,20 @@ function fail(res, err, message) {
   console.error(message, err);
   return res.status(500).json({ success: false, message });
 }
+
+const feedback = makeProfileFeedback({
+  kind: "college",
+  Model: College,
+  PostModel: CollegePost,
+  ownerField: "collegeId",
+  param: "collegeId",
+  notFound: "College not found.",
+  postFilter: { status: "published" },
+  sessions: false,
+});
+
+/** Admissions tag: { status: "open" | "closed" | null, note } */
+const admissionOf = (c) => ({ status: c.admissionStatus || null, note: c.admissionNote || "" });
 
 /**
  * Courses that lead to the student's locked career, each with a rank (lower = more relevant):
@@ -82,6 +98,8 @@ function card(c, rank) {
     courseCount: (c.courses || []).length,
     placementRatePercent: c.placements?.placementRatePercent ?? null,
     avgPackage: c.placements?.avgPackage || "",
+    admission: admissionOf(c),
+    rating: { average: c.ratingAverage || 0, count: c.ratingCount || 0 },
     matchedCourses: matched.map((x) => ({ id: x.courseId, name: courseName(x.courseId), forMyPath: rank.get(x.courseId) === 0 })),
     bestRank: matched.length ? rank.get(matched[0].courseId) : 9,
     bestCount: matched.length ? matched.filter((x) => rank.get(x.courseId) === rank.get(matched[0].courseId)).length : 0,
@@ -89,7 +107,8 @@ function card(c, rank) {
   };
 }
 const publicCard = ({ bestRank, bestCount, ...rest }) => rest;
-const LIST_FIELDS = "name city state collegeType accreditation yearEstablished logo coverImage media.galleryPhotos courses.courseId placements.placementRatePercent placements.avgPackage";
+const LIST_FIELDS =
+  "name city state collegeType accreditation yearEstablished logo coverImage media.galleryPhotos courses.courseId placements.placementRatePercent placements.avgPackage admissionStatus admissionNote ratingAverage ratingCount";
 
 /** GET /api/explore-colleges/suggested — colleges for the locked career, most relevant first */
 exports.getSuggested = async (req, res) => {
@@ -122,7 +141,7 @@ exports.getSuggested = async (req, res) => {
   }
 };
 
-/** GET /api/explore-colleges/search?q=&state=&city=&courseId=&page= — all verified colleges */
+/** GET /api/explore-colleges/search?q=&state=&city=&courseId=&admissionOpen=1&page= — all verified colleges */
 exports.searchColleges = async (req, res) => {
   try {
     const q = str(req.query.q);
@@ -140,6 +159,7 @@ exports.searchColleges = async (req, res) => {
     if (state) query.state = exact(state);
     if (city) query.city = exact(city);
     if (courseId) query["courses.courseId"] = courseId;
+    if (req.query.admissionOpen === "1" || req.query.admissionOpen === "true") query.admissionStatus = "open";
 
     const [total, found, info] = await Promise.all([
       College.countDocuments(query),
@@ -195,10 +215,7 @@ exports.getCollegeDetail = async (req, res) => {
     if (!/^[a-f0-9]{24}$/i.test(collegeId)) return res.status(404).json({ success: false, message: "College not found." });
     const c = await College.findOne({ _id: collegeId, ...VISIBLE }).lean();
     if (!c) return res.status(404).json({ success: false, message: "College not found." });
-    const [info, posts] = await Promise.all([
-      careerCourses(uid(req)),
-      CollegePost.find({ collegeId: c._id, status: "published" }).sort({ publishedAt: -1, createdAt: -1 }).limit(10).lean(),
-    ]);
+    const [info, extras] = await Promise.all([careerCourses(uid(req)), feedback.profileExtras(c, uid(req))]);
     const rank = info?.rank;
     const courses = (c.courses || [])
       .map((x) => ({
@@ -226,6 +243,8 @@ exports.getCollegeDetail = async (req, res) => {
           city: c.city,
           state: c.state,
           address: c.address || "",
+          admission: admissionOf(c),
+          representative: c.representative?.name ? { name: c.representative.name, designation: c.representative.designation || "" } : null,
           collegeType: c.collegeType || null,
           accreditation: c.accreditation || "",
           yearEstablished: c.yearEstablished || "",
@@ -262,10 +281,17 @@ exports.getCollegeDetail = async (req, res) => {
         },
         career: info ? { careerId: info.career.careerId, title: info.career.title } : null,
         matchCount: courses.filter((x) => x.matchesCareer).length,
-        posts: posts.map((p) => ({ _id: p._id, title: p.title, description: p.description, category: p.category, image: p.images?.[0] || "", publishedAt: p.publishedAt || p.createdAt })),
+        ...extras,
       },
     });
   } catch (err) {
     fail(res, err, "Could not load college details.");
   }
 };
+
+/* Ratings & reviews and the college's posts (shared with experts and counsellors, see profileFeedback.js). */
+exports.getReviews = feedback.getReviews;
+exports.saveReview = feedback.saveReview;
+exports.deleteReview = feedback.deleteReview;
+exports.getPosts = feedback.getPosts;
+exports.reactToPost = feedback.reactToPost;

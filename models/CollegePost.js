@@ -1,4 +1,5 @@
 // models/CollegePost.js
+// A post in a college's community feed. The college writes it in the app; students see it on the college page and can like it.
 const mongoose = require("mongoose");
 
 const collegePostSchema = new mongoose.Schema(
@@ -49,12 +50,8 @@ const collegePostSchema = new mongoose.Schema(
     images: [{ type: String }],
     videoUrl: { type: String, trim: true },
 
-    viewsCount: { type: Number, default: 0 },
+    /** Kept in step with PostReaction (postType "college"), see utils/postReactions.js. */
     likesCount: { type: Number, default: 0 },
-    savesCount: { type: Number, default: 0 },
-
-    likedUserIds: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
-    savedUserIds: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
 
     publishedAt: {
       type: Date,

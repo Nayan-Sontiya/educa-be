@@ -9,6 +9,8 @@ require("dotenv").config({ path: path.join(__dirname, "..", ".env"), override: t
 const connectDB = require("../config/db");
 const College = require("../models/College");
 const CollegePost = require("../models/CollegePost");
+const PostReaction = require("../models/PostReaction");
+const ProfileReview = require("../models/ProfileReview");
 const { COURSE_BY_ID } = require("../utils/courses");
 const { COURSE_INFO, FEE_FACTOR, COLLEGES } = require("./data/demoColleges");
 
@@ -86,7 +88,10 @@ async function run() {
 
   if (REMOVE) {
     const ids = await College.find({ isDemo: true }).distinct("_id");
-    const posts = await CollegePost.deleteMany({ collegeId: { $in: ids } });
+    const postIds = await CollegePost.find({ collegeId: { $in: ids } }).distinct("_id");
+    const posts = await CollegePost.deleteMany({ _id: { $in: postIds } });
+    await PostReaction.deleteMany({ postType: "college", postId: { $in: postIds } });
+    await ProfileReview.deleteMany({ targetType: "college", targetId: { $in: ids } });
     const r = await College.deleteMany({ _id: { $in: ids } });
     console.log(`Sample colleges removed: ${r.deletedCount} (and ${posts.deletedCount} posts).`);
     return;

@@ -17,6 +17,11 @@ router.get("/me", collegeOnly, account.getMyCollege);
 router.put("/me/profile", collegeOnly, account.updateMyCollege);
 router.post("/me/photo", collegeOnly, account.uploadMyCollegePhoto);
 router.post("/me/photo/remove", collegeOnly, account.removeMyCollegePhoto);
+router.get("/me/posts", collegeOnly, account.listMyPosts);
+router.post("/me/posts", collegeOnly, account.createMyPost);
+router.put("/me/posts/:id", collegeOnly, account.updateMyPost);
+router.delete("/me/posts/:id", collegeOnly, account.deleteMyPost);
+router.get("/me/reviews", collegeOnly, account.listMyReviews);
 
 // Super Admin endpoints (students see colleges through /api/explore-colleges)
 router.get("/admin", adminOnly, getAllColleges);

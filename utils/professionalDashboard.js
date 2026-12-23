@@ -1,5 +1,6 @@
 // utils/professionalDashboard.js — what industry experts and counsellors share in their own workspace:
-// input errors, profile completion, photo upload, own community posts and own ratings & reviews.
+// input errors, profile completion, photo upload, own community posts and own ratings & reviews
+// (the last two are also used by the college workspace).
 const mongoose = require("mongoose");
 const PostReaction = require("../models/PostReaction");
 const { uploadBuffer, deleteFile, extractPublicIdFromUrl } = require("./cloudinary");
@@ -131,6 +132,87 @@ function postInput(body, categories) {
 }
 
 /**
+ * Own community posts and own ratings & reviews, for anyone who owns a feed (expert, counsellor, college).
+ *   mine(req, res)  the owner's document, or null after answering 404
+ *   ownerField      the post's field pointing to the owner
+ *   kind            PostReaction.postType and ProfileReview.targetType
+ */
+function makeOwnFeedHandlers({ mine, PostModel, ownerField, kind }) {
+  const categories = PostModel.schema.path("category").enumValues;
+  return {
+    /** GET /posts — own posts, newest first, plus the category list */
+    async listPosts(req, res) {
+      try {
+        const doc = await mine(req, res);
+        if (!doc) return;
+        const posts = await PostModel.find({ [ownerField]: doc._id }).sort({ publishedAt: -1, createdAt: -1 }).lean();
+        res.json({ success: true, count: posts.length, data: posts.map(shapeOwnPost), categories });
+      } catch (err) {
+        fail(res, err, "Could not fetch posts.");
+      }
+    },
+
+    /** POST /posts { title, description, category } */
+    async createPost(req, res) {
+      try {
+        const doc = await mine(req, res);
+        if (!doc) return;
+        const post = await PostModel.create({ [ownerField]: doc._id, ...postInput(req.body, categories) });
+        res.status(201).json({ success: true, data: shapeOwnPost(post), message: "Post published." });
+      } catch (err) {
+        fail(res, err, "Could not publish post.");
+      }
+    },
+
+    /** PUT /posts/:id { title, description, category } — likes and the publish date stay */
+    async updatePost(req, res) {
+      try {
+        const doc = await mine(req, res);
+        if (!doc) return;
+        if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ success: false, message: "Post not found." });
+        const post = await PostModel.findOneAndUpdate(
+          { _id: req.params.id, [ownerField]: doc._id },
+          { $set: postInput(req.body, categories) },
+          { new: true, runValidators: true }
+        );
+        if (!post) return res.status(404).json({ success: false, message: "Post not found." });
+        res.json({ success: true, data: shapeOwnPost(post), message: "Post updated." });
+      } catch (err) {
+        fail(res, err, "Could not update post.");
+      }
+    },
+
+    /** DELETE /posts/:id — also removes the post's likes */
+    async deletePost(req, res) {
+      try {
+        const doc = await mine(req, res);
+        if (!doc) return;
+        if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ success: false, message: "Post not found." });
+        const post = await PostModel.findOneAndDelete({ _id: req.params.id, [ownerField]: doc._id });
+        if (!post) return res.status(404).json({ success: false, message: "Post not found." });
+        await PostReaction.deleteMany({ postType: kind, postId: post._id });
+        res.json({ success: true, message: "Post deleted." });
+      } catch (err) {
+        fail(res, err, "Could not delete post.");
+      }
+    },
+
+    /** GET /reviews?page= — rating summary and visible reviews (hidden ones are not shown) */
+    async listReviews(req, res) {
+      try {
+        const doc = await mine(req, res);
+        if (!doc) return;
+        const page = Math.max(1, Math.floor(Number(req.query.page)) || 1);
+        const [summary, list] = await Promise.all([ratingSummary(kind, doc._id), listReviews(kind, doc._id, null, { page })]);
+        res.json({ success: true, data: { summary, ...list } });
+      } catch (err) {
+        fail(res, err, "Could not load reviews.");
+      }
+    },
+  };
+}
+
+/**
  * Handlers for one role.
  *   Model        IndustryExpert / Counsellor
  *   PostModel    ExpertPost / CounsellorPost (owner field `ownerField`)
@@ -140,7 +222,6 @@ function postInput(body, categories) {
  *   label        "Expert" / "Counsellor" for not-found messages
  */
 function makeProfessionalDashboard({ Model, PostModel, ownerField, kind, checklist, profileUpdate, label }) {
-  const categories = PostModel.schema.path("category").enumValues;
   const notFound = `${label} profile not found.`;
 
   async function mine(req, res) {
@@ -216,75 +297,7 @@ function makeProfessionalDashboard({ Model, PostModel, ownerField, kind, checkli
       }
     },
 
-    /** GET /posts — own posts, newest first, plus the category list */
-    async listPosts(req, res) {
-      try {
-        const doc = await mine(req, res);
-        if (!doc) return;
-        const posts = await PostModel.find({ [ownerField]: doc._id }).sort({ publishedAt: -1, createdAt: -1 }).lean();
-        res.json({ success: true, count: posts.length, data: posts.map(shapeOwnPost), categories });
-      } catch (err) {
-        fail(res, err, "Could not fetch posts.");
-      }
-    },
-
-    /** POST /posts { title, description, category } */
-    async createPost(req, res) {
-      try {
-        const doc = await mine(req, res);
-        if (!doc) return;
-        const post = await PostModel.create({ [ownerField]: doc._id, ...postInput(req.body, categories) });
-        res.status(201).json({ success: true, data: shapeOwnPost(post), message: "Post published." });
-      } catch (err) {
-        fail(res, err, "Could not publish post.");
-      }
-    },
-
-    /** PUT /posts/:id { title, description, category } — likes and the publish date stay */
-    async updatePost(req, res) {
-      try {
-        const doc = await mine(req, res);
-        if (!doc) return;
-        if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ success: false, message: "Post not found." });
-        const post = await PostModel.findOneAndUpdate(
-          { _id: req.params.id, [ownerField]: doc._id },
-          { $set: postInput(req.body, categories) },
-          { new: true, runValidators: true }
-        );
-        if (!post) return res.status(404).json({ success: false, message: "Post not found." });
-        res.json({ success: true, data: shapeOwnPost(post), message: "Post updated." });
-      } catch (err) {
-        fail(res, err, "Could not update post.");
-      }
-    },
-
-    /** DELETE /posts/:id — also removes the post's likes */
-    async deletePost(req, res) {
-      try {
-        const doc = await mine(req, res);
-        if (!doc) return;
-        if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ success: false, message: "Post not found." });
-        const post = await PostModel.findOneAndDelete({ _id: req.params.id, [ownerField]: doc._id });
-        if (!post) return res.status(404).json({ success: false, message: "Post not found." });
-        await PostReaction.deleteMany({ postType: kind, postId: post._id });
-        res.json({ success: true, message: "Post deleted." });
-      } catch (err) {
-        fail(res, err, "Could not delete post.");
-      }
-    },
-
-    /** GET /reviews?page= — rating summary and visible reviews (hidden ones are not shown) */
-    async listReviews(req, res) {
-      try {
-        const doc = await mine(req, res);
-        if (!doc) return;
-        const page = Math.max(1, Math.floor(Number(req.query.page)) || 1);
-        const [summary, list] = await Promise.all([ratingSummary(kind, doc._id), listReviews(kind, doc._id, null, { page })]);
-        res.json({ success: true, data: { summary, ...list } });
-      } catch (err) {
-        fail(res, err, "Could not load reviews.");
-      }
-    },
+    ...makeOwnFeedHandlers({ mine, PostModel, ownerField, kind }),
   };
 
   return { mine, overview, completion, handlers };
@@ -300,4 +313,5 @@ module.exports = {
   commonProfileUpdate,
   pickFromList,
   makeProfessionalDashboard,
+  makeOwnFeedHandlers,
 };

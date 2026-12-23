@@ -1,13 +1,14 @@
 // utils/profileReviews.js
-// Star ratings and reviews that students give industry experts and counsellors (shared by both features).
+// Star ratings and reviews that students give industry experts, counsellors and colleges (shared by all three).
 const mongoose = require("mongoose");
 const ProfileReview = require("../models/ProfileReview");
 const IndustryExpert = require("../models/IndustryExpert");
 const Counsellor = require("../models/Counsellor");
+const College = require("../models/College");
 const User = require("../models/User");
 const StudentAcademicProfile = require("../models/StudentAcademicProfile");
 
-const TARGET_MODELS = { expert: IndustryExpert, counsellor: Counsellor };
+const TARGET_MODELS = { expert: IndustryExpert, counsellor: Counsellor, college: College };
 const MAX_TEXT = 1000;
 const CLASS_TEXT = {
   class_8: "Class 8",
@@ -43,7 +44,7 @@ async function reviewerIdentity(userId) {
   return { reviewerName: shortName(user?.name), reviewerClass: CLASS_TEXT[academic?.classLevel] || "" };
 }
 
-/** Recalculate the average and count kept on the expert / counsellor profile. */
+/** Recalculate the average and count kept on the expert / counsellor / college. */
 async function refreshRating(targetType, targetId) {
   const [r] = await ProfileReview.aggregate([
     { $match: { targetType, targetId: oid(targetId), status: "visible" } },
