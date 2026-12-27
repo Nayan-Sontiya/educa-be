@@ -6,6 +6,8 @@ const reviews = require("../../utils/profileReviews");
 const reactions = require("../../utils/postReactions");
 const ProfessionalAvailability = require("../../models/ProfessionalAvailability");
 const { payoutReady } = require("../../utils/bookingService");
+const { getCommissionPercent } = require("../../utils/professionalPayout");
+const { split } = require("../../utils/sessionFees");
 
 const POSTS_PAGE = 10;
 const uid = (req) => req.user._id || req.user.id;
@@ -76,7 +78,10 @@ function makeProfileFeedback({ kind, Model, PostModel, ownerField, param, notFou
     const extras = { rating, myReview, reviews: firstReviews, postsCount, postCategories: categories.filter((c) => used.includes(c)) };
     if (!sessions) return extras;
     // Price of a session; null = not taking bookings yet (no price, or payout details not verified).
-    return { ...extras, session: { priceInr: (paid && availability?.sessionPriceInr) || null, durationMin: availability?.sessionDurationMin || 30 } };
+    // studentPaysInr = price + half of UtthanAI's commission (the platform fee).
+    const priceInr = (paid && availability?.sessionPriceInr) || null;
+    const fees = priceInr ? split(priceInr, await getCommissionPercent()) : null;
+    return { ...extras, session: { priceInr, platformFeeInr: fees?.platformFeeInr ?? null, studentPaysInr: fees?.studentPaysInr ?? null, durationMin: availability?.sessionDurationMin || 30 } };
   }
 
   /** Number of posts per person, for list cards. */

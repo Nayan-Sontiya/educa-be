@@ -50,7 +50,7 @@ describe("Payout details", () => {
     const p = await professional("expert");
     const first = (await h.get(P, { token: p.token })).data.data;
     assert.equal(first.payout.status, "not_added");
-    assert.deepEqual([first.payout.commissionPercent, first.payout.professionalPercent], [15, 85]);
+    assert.deepEqual([first.payout.commissionPercent, first.payout.platformFeePercent, first.payout.professionalPercent], [15, 7.5, 92.5]);
     assert.ok(first.options.states.includes("Maharashtra"));
 
     const bad = [
@@ -181,7 +181,21 @@ describe("Payout details", () => {
     const set = await h.put("/api/admin/payouts/settings", { commissionPercent: "20%" }, { token: admin.token });
     assert.equal(set.data.data.commissionPercent, 20);
     const seen = (await h.get(P, { token: p.token })).data.data.payout;
-    assert.deepEqual([seen.commissionPercent, seen.professionalPercent], [20, 80]);
+    assert.deepEqual([seen.commissionPercent, seen.platformFeePercent, seen.professionalPercent], [20, 10, 90]);
+
+    // The commission is split: half added to the student's price, half taken from the professional's.
+    await h.put("/api/availability", { weeklySchedule: ALL_DAY, sessionPriceInr: 1000 }, { token: p.token });
+    const fees = (await h.get("/api/availability", { token: p.token })).data.data.fees;
+    assert.deepEqual(
+      [fees.platformFeePercent, fees.platformFeeInr, fees.studentPaysInr, fees.professionalGetsInr, fees.utthanInr],
+      [10, 100, 1100, 900, 200]
+    );
+    await h.post(`${P}/refresh`, {}, { token: p.token });
+    const s = await h.createUser("student");
+    const slots = (await h.get(`/api/bookings/slots/expert/${p.doc._id}`, { token: s.token })).data.data;
+    assert.deepEqual([slots.priceInr, slots.platformFeeInr, slots.studentPaysInr], [1000, 100, 1100]);
+    const session = (await h.get(`/api/explore-experts/${p.doc._id}`, { token: s.token })).data.data.session;
+    assert.deepEqual([session.priceInr, session.platformFeeInr, session.studentPaysInr], [1000, 100, 1100]);
 
     assert.equal((await h.get("/api/admin/payouts", { token: p.token })).status, 403);
     assert.equal((await h.put("/api/admin/payouts/settings", { commissionPercent: 5 }, { token: p.token })).status, 403);

@@ -6,6 +6,7 @@ const SessionPaymentSettings = require("../models/SessionPaymentSettings");
 const gateway = require("./payoutGateway");
 const { normalize10 } = require("./firebasePhoneVerification");
 const { INDIAN_STATES } = require("./indianStates");
+const { halfPercent } = require("./sessionFees");
 
 const { GatewayError } = gateway;
 const DEFAULT_COMMISSION = 15;
@@ -132,7 +133,9 @@ async function refresh(doc, { force = false, now = new Date() } = {}) {
 }
 
 function shape(doc, commissionPercent) {
-  const share = { commissionPercent, professionalPercent: Math.round((100 - commissionPercent) * 100) / 100 };
+  // Half the commission is added to the student's price, half is taken from the professional's.
+  const half = halfPercent(commissionPercent);
+  const share = { commissionPercent, platformFeePercent: half, professionalPercent: Math.round((100 - half) * 100) / 100 };
   if (!doc) return { status: "not_added", details: null, issues: [], submittedAt: null, verifiedAt: null, canEdit: true, ...share };
   return {
     status: doc.status,

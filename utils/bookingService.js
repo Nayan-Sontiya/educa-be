@@ -14,6 +14,8 @@ const { shortName, CLASS_TEXT } = require("./profileReviews");
 const { cleanUrl } = require("./expertProfileFields");
 const T = require("./bookingTime");
 const ProfessionalPayout = require("../models/ProfessionalPayout");
+const { getCommissionPercent } = require("./professionalPayout");
+const { split } = require("./sessionFees");
 
 /** Students can book only once Razorpay has verified where to pay the professional (payout details). */
 const payoutReady = (userId) => ProfessionalPayout.exists({ userId, status: "verified" }).then(Boolean);
@@ -85,6 +87,7 @@ async function slotsFor(kind, id, now = new Date()) {
   }));
   const total = days.reduce((n, d) => n + d.slots.length, 0);
   const priceInr = config?.sessionPriceInr || null;
+  const fees = priceInr ? split(priceInr, await getCommissionPercent()) : null;
   let message = "";
   if (!priceInr || !paid) message = `${prof.fullName} isn't taking bookings yet.`;
   else if (!config || !T.hasWeeklyWindows(config)) message = `${prof.fullName} hasn't set their session times yet.`;
@@ -94,6 +97,9 @@ async function slotsFor(kind, id, now = new Date()) {
     professional: { kind: KIND_OF[type], id: prof._id, name: prof.fullName, photo: prof.profilePhoto || "" },
     durationMin: config?.sessionDurationMin || 30,
     priceInr,
+    // What the student pays: the professional's price plus half of UtthanAI's commission.
+    platformFeeInr: fees?.platformFeeInr ?? null,
+    studentPaysInr: fees?.studentPaysInr ?? null,
     days,
     total,
     message,
@@ -225,7 +231,22 @@ async function complete(user, id, now = new Date()) {
 
 // ----- What each side sees -----
 
-function baseShape(b, now) {
+/**
+ * Price shown on a booking. Until it is paid (Story 19) the fee uses today's commission.
+ * side "student": what they pay; side "professional": what they get.
+ */
+function paymentOf(b, pct, side) {
+  if (!b.priceInr) return null; // older free bookings
+  const f = split(b.priceInr, pct);
+  return {
+    amountInr: side === "student" ? f.studentPaysInr : f.professionalGetsInr,
+    sessionPriceInr: f.sessionPriceInr,
+    platformFeeInr: f.platformFeeInr,
+    status: b.paymentStatus || "Pending",
+  };
+}
+
+function baseShape(b, now, pct, side) {
   return {
     bookingId: b._id,
     startAt: b.startAt,
@@ -241,8 +262,7 @@ function baseShape(b, now) {
     expiresAt: b.status === "Pending" ? b.expiresAt : null,
     createdAt: b.createdAt,
     hasEnded: endOf(b) <= now,
-    // Older bookings were free and have no price.
-    payment: b.priceInr ? { amountInr: b.priceInr, status: b.paymentStatus || "Pending" } : null,
+    payment: paymentOf(b, pct, side),
   };
 }
 
@@ -250,6 +270,7 @@ function baseShape(b, now) {
 const isSettled = (b) => !b.priceInr || b.paymentStatus === "Paid";
 
 async function shapeForStudent(bookings, now = new Date()) {
+  const pct = await getCommissionPercent();
   const byType = { industry_expert: [], counsellor: [] };
   for (const b of bookings) byType[b.professionalType].push(b.professionalId);
   const people = {};
@@ -261,7 +282,7 @@ async function shapeForStudent(bookings, now = new Date()) {
   return bookings.map((b) => {
     const p = people[String(b.professionalId)] || {};
     return {
-      ...baseShape(b, now),
+      ...baseShape(b, now, pct, "student"),
       professional: { kind: KIND_OF[b.professionalType], id: b.professionalId, name: p.fullName || "Removed profile", removed: !p.fullName, photo: p.profilePhoto || "", headline: p.headline || "" },
       // The video link is shared once the session is paid for.
       meetingLink: b.status === "Accepted" && isSettled(b) ? b.meetingLink : "",
@@ -271,6 +292,7 @@ async function shapeForStudent(bookings, now = new Date()) {
 }
 
 async function shapeForProfessional(bookings, now = new Date()) {
+  const pct = await getCommissionPercent();
   const ids = [...new Set(bookings.map((b) => String(b.studentId)))];
   const [users, academics] = await Promise.all([
     User.find({ _id: { $in: ids } }).select("name").lean(),
@@ -279,7 +301,7 @@ async function shapeForProfessional(bookings, now = new Date()) {
   const names = Object.fromEntries(users.map((u) => [String(u._id), u.name]));
   const classes = Object.fromEntries(academics.map((a) => [String(a.userId), CLASS_TEXT[a.classLevel] || ""]));
   return bookings.map((b) => ({
-    ...baseShape(b, now),
+    ...baseShape(b, now, pct, "professional"),
     // Students are minors: first name and initial only; no contact details.
     student: { name: shortName(names[String(b.studentId)]), classText: classes[String(b.studentId)] || "" },
     meetingLink: b.meetingLink || "",

@@ -152,7 +152,8 @@ describe("Guidance session booking", () => {
     assert.equal(mine[0].status, "Accepted");
     // The link is shared once the session is paid for (online payment comes later).
     assert.equal(mine[0].meetingLink, "");
-    assert.deepEqual(mine[0].payment, { amountInr: 500, status: "Pending" });
+    // The student pays the price plus half of the 15% commission (₹38 on ₹500).
+    assert.deepEqual(mine[0].payment, { amountInr: 538, sessionPriceInr: 500, platformFeeInr: 38, status: "Pending" });
     await h.model("GuidanceSessionBooking").updateOne({ _id: req.bookingId }, { paymentStatus: "Paid" });
     assert.equal((await h.get("/api/bookings/mine", { token: s.token })).data.data[0].meetingLink, "https://meet.google.com/abc-defg-hij");
     assert.equal(mine[0].responseNote, "See you!");

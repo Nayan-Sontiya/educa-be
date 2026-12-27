@@ -66,7 +66,7 @@ describe("Session pricing", () => {
     assert.equal(refused.status, 409);
     assert.match(refused.data.message, /isn't taking bookings yet/);
     let profile = (await h.get(`/api/explore-experts/${p.doc._id}`, { token: s.token })).data.data;
-    assert.deepEqual(profile.session, { priceInr: null, durationMin: 45 });
+    assert.deepEqual(profile.session, { priceInr: null, platformFeeInr: null, studentPaysInr: null, durationMin: 45 });
 
     await save(p, { sessionPriceInr: 750 });
     d = await slots(s, p);
@@ -74,7 +74,8 @@ describe("Session pricing", () => {
     assert.equal(d.priceInr, 750);
     assert.equal(d.message, "");
     profile = (await h.get(`/api/explore-experts/${p.doc._id}`, { token: s.token })).data.data;
-    assert.deepEqual(profile.session, { priceInr: 750, durationMin: 45 });
+    // ₹750 + half of the 15% commission (₹56.25, rounded to ₹56).
+    assert.deepEqual(profile.session, { priceInr: 750, platformFeeInr: 56, studentPaysInr: 806, durationMin: 45 });
 
     const c = await professional("counsellor");
     await save(c, { weeklySchedule: ALL_DAY, sessionPriceInr: 300 });
@@ -88,18 +89,19 @@ describe("Session pricing", () => {
     const start = (await slots(s, p)).days.flatMap((x) => x.slots)[0].startAt;
     const created = await book(s, p, start);
     assert.equal(created.status, 201, JSON.stringify(created.data));
-    assert.deepEqual(created.data.data.payment, { amountInr: 600, status: "Pending" });
+    // Student pays ₹600 + ₹45; the professional gets ₹600 − ₹45.
+    assert.deepEqual(created.data.data.payment, { amountInr: 645, sessionPriceInr: 600, platformFeeInr: 45, status: "Pending" });
 
     // A later price change does not change this booking.
     await save(p, { sessionPriceInr: 900 });
     const req = (await h.get("/api/bookings/professional?scope=requests", { token: p.token })).data.data[0];
-    assert.deepEqual(req.payment, { amountInr: 600, status: "Pending" });
+    assert.deepEqual(req.payment, { amountInr: 555, sessionPriceInr: 600, platformFeeInr: 45, status: "Pending" });
 
     await h.put(`/api/bookings/${req.bookingId}/respond`, { decision: "accept", meetingLink: "https://meet.google.com/abc-defg-hij" }, { token: p.token });
     const mine = (await h.get("/api/bookings/mine", { token: s.token })).data.data[0];
     assert.equal(mine.status, "Accepted");
     assert.equal(mine.meetingLink, "");
-    assert.deepEqual(mine.payment, { amountInr: 600, status: "Pending" });
+    assert.deepEqual(mine.payment, { amountInr: 645, sessionPriceInr: 600, platformFeeInr: 45, status: "Pending" });
     // The professional still sees their own link.
     assert.equal((await h.get("/api/bookings/professional?scope=upcoming", { token: p.token })).data.data[0].meetingLink, "https://meet.google.com/abc-defg-hij");
 

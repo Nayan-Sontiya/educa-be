@@ -3,6 +3,8 @@ const ProfessionalAvailability = require("../models/ProfessionalAvailability");
 const GuidanceSessionBooking = require("../models/GuidanceSessionBooking");
 const T = require("../utils/bookingTime");
 const ProfessionalPayout = require("../models/ProfessionalPayout");
+const { getCommissionPercent } = require("../utils/professionalPayout");
+const { split, halfPercent } = require("../utils/sessionFees");
 
 const uid = (req) => req.user._id || req.user.id; // JWT payload carries `id`
 const DURATIONS = ProfessionalAvailability.schema.path("sessionDurationMin").options.enum;
@@ -16,6 +18,12 @@ class InputError extends Error {}
 
 /** Students can book only once payout details are verified; the Schedule tab says so. */
 const payoutStatusOf = async (userId) => (await ProfessionalPayout.findOne({ userId }).select("status").lean())?.status || "not_added";
+
+/** Platform fee on the current price: what the student pays and what the professional gets. */
+async function feesFor(config) {
+  const pct = await getCommissionPercent();
+  return { platformFeePercent: halfPercent(pct), ...(config?.sessionPriceInr ? split(config.sessionPriceInr, pct) : {}) };
+}
 
 /** Schedule in the app's shape: every day, windows as "HH:mm". */
 function shapeConfig(config) {
@@ -57,7 +65,7 @@ exports.getAvailability = async (req, res) => {
     const config = await ProfessionalAvailability.findOne({ userId }).lean();
     res.json({
       success: true,
-      data: { config: shapeConfig(config), hasSchedule: T.hasWeeklyWindows(config), hasPrice: !!config?.sessionPriceInr, payoutStatus: await payoutStatusOf(userId), preview: await preview(config, userId), options: options() },
+      data: { config: shapeConfig(config), hasSchedule: T.hasWeeklyWindows(config), hasPrice: !!config?.sessionPriceInr, payoutStatus: await payoutStatusOf(userId), fees: await feesFor(config), preview: await preview(config, userId), options: options() },
     });
   } catch (err) {
     console.error("getAvailability error:", err);
@@ -135,7 +143,7 @@ exports.saveAvailability = async (req, res) => {
     ).lean();
     res.json({
       success: true,
-      data: { config: shapeConfig(config), hasSchedule: T.hasWeeklyWindows(config), hasPrice: !!config?.sessionPriceInr, payoutStatus: await payoutStatusOf(userId), preview: await preview(config, userId), options: options() },
+      data: { config: shapeConfig(config), hasSchedule: T.hasWeeklyWindows(config), hasPrice: !!config?.sessionPriceInr, payoutStatus: await payoutStatusOf(userId), fees: await feesFor(config), preview: await preview(config, userId), options: options() },
       message: "Session times saved. Sessions already booked are not changed.",
     });
   } catch (err) {
