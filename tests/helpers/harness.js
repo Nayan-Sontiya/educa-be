@@ -103,6 +103,16 @@ async function createUser(role, overrides = {}) {
   return { user, token };
 }
 
+/** Mark a professional's payout details as verified by Razorpay, so students can book them. */
+async function verifyPayout(user) {
+  const ProfessionalPayout = require(path.join(ROOT, "models", "ProfessionalPayout"));
+  return ProfessionalPayout.findOneAndUpdate(
+    { userId: user._id },
+    { $set: { role: user.role, status: "verified", holderName: "Test Person", panLast4: "234F", accountLast4: "4321", ifsc: "HDFC0001234", verifiedAt: new Date() } },
+    { upsert: true, new: true }
+  );
+}
+
 async function api(method, urlPath, { token, body } = {}) {
   const res = await fetch(`${baseUrl}${urlPath}`, {
     method,
@@ -126,6 +136,7 @@ module.exports = {
   start,
   stop,
   createUser,
+  verifyPayout,
   api,
   get: (p, opts) => api("GET", p, opts),
   post: (p, body, opts = {}) => api("POST", p, { ...opts, body }),

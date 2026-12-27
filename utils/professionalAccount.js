@@ -9,6 +9,7 @@ const PostReaction = require("../models/PostReaction");
 const ProfileReview = require("../models/ProfileReview");
 const ProfessionalAvailability = require("../models/ProfessionalAvailability");
 const GuidanceSessionBooking = require("../models/GuidanceSessionBooking");
+const ProfessionalPayout = require("../models/ProfessionalPayout");
 const { deleteOldPhoto } = require("./professionalDashboard");
 const { removeUserFeedback } = require("./profileReviews");
 
@@ -62,6 +63,8 @@ async function removeProfessional(user, now = new Date()) {
     await cfg.Profile.deleteOne({ _id: profile._id });
   }
   await ProfessionalAvailability.deleteMany({ userId: user._id });
+  // Our copy of the payout details (last 4 digits only). Razorpay keeps its own record as the law requires.
+  await ProfessionalPayout.deleteMany({ userId: user._id });
   await removeUserFeedback(user._id).catch((err) => console.error("removeUserFeedback error:", err));
   await User.deleteOne({ _id: user._id });
   return { cancelledSessions: cancelled.modifiedCount };

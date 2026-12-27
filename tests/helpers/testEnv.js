@@ -21,6 +21,8 @@ const TEST_ENV = {
   RAZORPAY_KEY_ID: "rzp_test_dummy",
   RAZORPAY_KEY_SECRET: "dummy_secret",
   WEBHOOK_SECRET: "whsec_test",
+  // Payout accounts (Razorpay Route) are faked: see utils/payoutGateway.js.
+  PAYOUT_GATEWAY: "simulate",
   CLOUDINARY_API_KEY: "",
   CLOUDINARY_API_SECRET: "",
   CLOUDINARY_CLOUD_NAME: "",

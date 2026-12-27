@@ -5,6 +5,7 @@ const mongoose = require("mongoose");
 const reviews = require("../../utils/profileReviews");
 const reactions = require("../../utils/postReactions");
 const ProfessionalAvailability = require("../../models/ProfessionalAvailability");
+const { payoutReady } = require("../../utils/bookingService");
 
 const POSTS_PAGE = 10;
 const uid = (req) => req.user._id || req.user.id;
@@ -63,18 +64,19 @@ function makeProfileFeedback({ kind, Model, PostModel, ownerField, param, notFou
 
   /** Rating summary, the student's review, first reviews and post info — for the profile endpoint. */
   async function profileExtras(person, userId) {
-    const [rating, myReview, firstReviews, postsCount, used, availability] = await Promise.all([
+    const [rating, myReview, firstReviews, postsCount, used, availability, paid] = await Promise.all([
       reviews.ratingSummary(kind, person._id),
       reviews.myReview(kind, person._id, userId),
       reviews.listReviews(kind, person._id, userId, { page: 1, limit: 5 }),
       PostModel.countDocuments({ [ownerField]: person._id, ...postFilter }),
       PostModel.distinct("category", { [ownerField]: person._id, ...postFilter }),
       sessions ? ProfessionalAvailability.findOne({ userId: person.userId }).select("sessionPriceInr sessionDurationMin").lean() : null,
+      sessions ? payoutReady(person.userId) : false,
     ]);
     const extras = { rating, myReview, reviews: firstReviews, postsCount, postCategories: categories.filter((c) => used.includes(c)) };
     if (!sessions) return extras;
-    // Price of a session; null = not taking bookings yet.
-    return { ...extras, session: { priceInr: availability?.sessionPriceInr || null, durationMin: availability?.sessionDurationMin || 30 } };
+    // Price of a session; null = not taking bookings yet (no price, or payout details not verified).
+    return { ...extras, session: { priceInr: (paid && availability?.sessionPriceInr) || null, durationMin: availability?.sessionDurationMin || 30 } };
   }
 
   /** Number of posts per person, for list cards. */

@@ -17,6 +17,7 @@ async function professional(kind = "expert") {
     kind === "expert"
       ? await h.model("IndustryExpert").create({ ...base, jobTitle: "Engineer", company: "X", industry: "Software", professionId: "software_development", primaryExpertise: "Code", yearsOfExperience: 5 })
       : await h.model("Counsellor").create({ ...base, counsellorTypes: ["Career Counsellor"], specialisations: ["Career Guidance"], qualification: "M.A.", yearsOfExperience: 5, languages: ["Hindi"] });
+  await h.verifyPayout(u.user);
   return { ...u, doc, kind };
 }
 const save = (p, body) => h.put("/api/availability", body, { token: p.token });

@@ -17,6 +17,7 @@ async function professional(kind = "expert", { verified = true, schedule = ALL_D
     kind === "expert"
       ? await h.model("IndustryExpert").create({ ...base, jobTitle: "Engineer", company: "X", industry: "Software", professionId: "software_development", primaryExpertise: "Code", yearsOfExperience: 5 })
       : await h.model("Counsellor").create({ ...base, counsellorTypes: ["Career Counsellor"], specialisations: ["Career Guidance"], qualification: "M.A.", yearsOfExperience: 5, languages: ["Hindi"] });
+  await h.verifyPayout(u.user);
   if (schedule) {
     const r = await h.put("/api/availability", { weeklySchedule: schedule, sessionDurationMin: 30, bufferTimeMin: 0, maxSessionsPerDay: 12, sessionPriceInr: 500, ...extra }, { token: u.token });
     assert.equal(r.status, 200, JSON.stringify(r.data));

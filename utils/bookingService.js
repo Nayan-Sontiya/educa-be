@@ -13,6 +13,10 @@ const StudentAcademicProfile = require("../models/StudentAcademicProfile");
 const { shortName, CLASS_TEXT } = require("./profileReviews");
 const { cleanUrl } = require("./expertProfileFields");
 const T = require("./bookingTime");
+const ProfessionalPayout = require("../models/ProfessionalPayout");
+
+/** Students can book only once Razorpay has verified where to pay the professional (payout details). */
+const payoutReady = (userId) => ProfessionalPayout.exists({ userId, status: "verified" }).then(Boolean);
 
 const { ACTIVE_STATUSES } = GuidanceSessionBooking;
 /** URL kind ↔ stored professionalType */
@@ -72,9 +76,9 @@ const activeBookingsOf = (professionalId) =>
 async function slotsFor(kind, id, now = new Date()) {
   await expireStale(now);
   const { type, prof } = await findBookable(kind, id);
-  const config = await ProfessionalAvailability.findOne({ userId: prof.userId }).lean();
-  // No price set = not bookable (there are no free sessions).
-  const days = (config?.sessionPriceInr ? T.generateSlots(config, await activeBookingsOf(prof._id), now) : []).map((d) => ({
+  const [config, paid] = await Promise.all([ProfessionalAvailability.findOne({ userId: prof.userId }).lean(), payoutReady(prof.userId)]);
+  // No price set (there are no free sessions) or nowhere to pay them yet = not bookable.
+  const days = (config?.sessionPriceInr && paid ? T.generateSlots(config, await activeBookingsOf(prof._id), now) : []).map((d) => ({
     date: d.date,
     weekday: d.weekday,
     slots: d.slots.map((s) => ({ startAt: s.startAt, label: T.timeLabel(s.minutes) })),
@@ -82,7 +86,7 @@ async function slotsFor(kind, id, now = new Date()) {
   const total = days.reduce((n, d) => n + d.slots.length, 0);
   const priceInr = config?.sessionPriceInr || null;
   let message = "";
-  if (!priceInr) message = `${prof.fullName} isn't taking bookings yet.`;
+  if (!priceInr || !paid) message = `${prof.fullName} isn't taking bookings yet.`;
   else if (!config || !T.hasWeeklyWindows(config)) message = `${prof.fullName} hasn't set their session times yet.`;
   else if (config.acceptingBookings === false) message = `${prof.fullName} isn't taking new sessions right now.`;
   else if (!total) message = `No open times in the next ${T.BOOKING_WINDOW_DAYS} days. Please check again later.`;
@@ -120,7 +124,7 @@ async function createBooking(studentUserId, body = {}, now = new Date()) {
   }
 
   const config = await ProfessionalAvailability.findOne({ userId: prof.userId }).lean();
-  if (!config?.sessionPriceInr) throw new BookingError(409, `${prof.fullName} isn't taking bookings yet.`);
+  if (!config?.sessionPriceInr || !(await payoutReady(prof.userId))) throw new BookingError(409, `${prof.fullName} isn't taking bookings yet.`);
   if (!T.isBookable(config, await activeBookingsOf(prof._id), startAt, now)) {
     throw new BookingError(409, "That time is no longer free. Please choose another time.");
   }
@@ -326,19 +330,21 @@ async function listForProfessional(user, scope, now = new Date()) {
 async function professionalCounts(professionalUserId, now = new Date()) {
   await expireStale(now);
   const id = oid(professionalUserId);
-  const [pending, upcoming, completed, config] = await Promise.all([
+  const [pending, upcoming, completed, config, payout] = await Promise.all([
     GuidanceSessionBooking.countDocuments({ professionalUserId: id, status: "Pending" }),
     GuidanceSessionBooking.countDocuments({ professionalUserId: id, status: "Accepted" }),
     GuidanceSessionBooking.countDocuments({ professionalUserId: id, status: "Completed" }),
     ProfessionalAvailability.findOne({ userId: id }).lean(),
+    ProfessionalPayout.findOne({ userId: id }).select("status").lean(),
   ]);
-  return { pendingRequests: pending, upcomingSessions: upcoming, completedSessions: completed, hasSchedule: T.hasWeeklyWindows(config), hasPrice: !!config?.sessionPriceInr, acceptingBookings: config ? config.acceptingBookings !== false : true };
+  return { pendingRequests: pending, upcomingSessions: upcoming, completedSessions: completed, hasSchedule: T.hasWeeklyWindows(config), hasPrice: !!config?.sessionPriceInr, payoutStatus: payout?.status || "not_added", acceptingBookings: config ? config.acceptingBookings !== false : true };
 }
 
 module.exports = {
   BookingError,
   KINDS,
   MAX_ACTIVE_PER_STUDENT,
+  payoutReady,
   expireStale,
   slotsFor,
   createBooking,
