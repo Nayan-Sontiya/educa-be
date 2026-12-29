@@ -141,10 +141,12 @@ describe("Guidance session booking", () => {
     assert.equal(req.canRespond, true);
 
     const other = await professional("expert");
-    assert.equal((await h.put(`/api/bookings/${req.bookingId}/respond`, { decision: "accept", meetingLink: "meet.google.com/abc" }, { token: other.token })).status, 404);
-    assert.match((await h.put(`/api/bookings/${req.bookingId}/respond`, { decision: "accept" }, { token: p.token })).data.message, /video call link/);
-    const acc = await h.put(`/api/bookings/${req.bookingId}/respond`, { decision: "accept", meetingLink: "meet.google.com/abc-defg-hij", note: "See you!" }, { token: p.token });
+    assert.equal((await h.put(`/api/bookings/${req.bookingId}/respond`, { decision: "accept" }, { token: other.token })).status, 404);
+    // Accepting creates the Google Meet link (faked in tests); a link sent by the app is ignored.
+    const acc = await h.put(`/api/bookings/${req.bookingId}/respond`, { decision: "accept", meetingLink: "https://zoom.us/j/1", note: "See you!" }, { token: p.token });
     assert.equal(acc.status, 200, JSON.stringify(acc.data));
+    const link = acc.data.data.meetingLink;
+    assert.match(link, /^https:\/\/meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}$/);
     assert.equal((await h.put(`/api/bookings/${req.bookingId}/respond`, { decision: "decline" }, { token: p.token })).status, 400);
 
     const mine = (await h.get("/api/bookings/mine", { token: s.token })).data.data;
@@ -155,7 +157,7 @@ describe("Guidance session booking", () => {
     // The student pays the price plus half of the 15% commission (₹38 on ₹500).
     assert.deepEqual(mine[0].payment, { amountInr: 538, sessionPriceInr: 500, platformFeeInr: 38, status: "Pending" });
     await h.model("GuidanceSessionBooking").updateOne({ _id: req.bookingId }, { paymentStatus: "Paid" });
-    assert.equal((await h.get("/api/bookings/mine", { token: s.token })).data.data[0].meetingLink, "https://meet.google.com/abc-defg-hij");
+    assert.equal((await h.get("/api/bookings/mine", { token: s.token })).data.data[0].meetingLink, link);
     assert.equal(mine[0].responseNote, "See you!");
     assert.equal(mine[0].canCancel, true);
     assert.equal((await requests(p, "upcoming")).data.length, 1);
@@ -174,7 +176,7 @@ describe("Guidance session booking", () => {
     assert.deepEqual([past[0].status, past[0].responseNote], ["Rejected", "Not my area, sorry."]);
 
     const id2 = (await book(s, p, first)).data.data.bookingId;
-    await h.put(`/api/bookings/${id2}/respond`, { decision: "accept", meetingLink: "https://zoom.us/j/123" }, { token: p.token });
+    await h.put(`/api/bookings/${id2}/respond`, { decision: "accept" }, { token: p.token });
     assert.match((await h.put(`/api/bookings/${id2}/cancel-session`, {}, { token: p.token })).data.message, /why you are cancelling/);
     const c = await h.put(`/api/bookings/${id2}/cancel-session`, { reason: "I am unwell." }, { token: p.token });
     assert.equal(c.status, 200);
@@ -200,10 +202,10 @@ describe("Guidance session booking", () => {
     const past = (await h.get("/api/bookings/mine?scope=past", { token: s.token })).data.data;
     assert.equal(past.find((b) => String(b.bookingId) === String(b1.bookingId)).status, "Expired");
     assert.ok(allStarts(await slots(s, p)).includes(first));
-    assert.match((await h.put(`/api/bookings/${b1.bookingId}/respond`, { decision: "accept", meetingLink: "https://meet.google.com/x" }, { token: p.token })).data.message, /expired/);
+    assert.match((await h.put(`/api/bookings/${b1.bookingId}/respond`, { decision: "accept" }, { token: p.token })).data.message, /expired/);
 
     const b2 = (await book(s, p, second)).data.data;
-    await h.put(`/api/bookings/${b2.bookingId}/respond`, { decision: "accept", meetingLink: "https://meet.google.com/x" }, { token: p.token });
+    await h.put(`/api/bookings/${b2.bookingId}/respond`, { decision: "accept" }, { token: p.token });
     assert.match((await h.put(`/api/bookings/${b2.bookingId}/complete`, {}, { token: p.token })).data.message, /once it has started/);
     await h.model("GuidanceSessionBooking").updateOne({ _id: b2.bookingId }, { startAt: new Date(Date.now() - 40 * 60000) });
     assert.equal((await requests(p, "upcoming")).data[0].canComplete, false); // not paid yet

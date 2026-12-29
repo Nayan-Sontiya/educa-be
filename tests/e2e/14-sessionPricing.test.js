@@ -97,13 +97,14 @@ describe("Session pricing", () => {
     const req = (await h.get("/api/bookings/professional?scope=requests", { token: p.token })).data.data[0];
     assert.deepEqual(req.payment, { amountInr: 555, sessionPriceInr: 600, platformFeeInr: 45, status: "Pending" });
 
-    await h.put(`/api/bookings/${req.bookingId}/respond`, { decision: "accept", meetingLink: "https://meet.google.com/abc-defg-hij" }, { token: p.token });
+    const link = (await h.put(`/api/bookings/${req.bookingId}/respond`, { decision: "accept" }, { token: p.token })).data.data.meetingLink;
+    assert.match(link, /^https:\/\/meet\.google\.com\//);
     const mine = (await h.get("/api/bookings/mine", { token: s.token })).data.data[0];
     assert.equal(mine.status, "Accepted");
     assert.equal(mine.meetingLink, "");
     assert.deepEqual(mine.payment, { amountInr: 645, sessionPriceInr: 600, platformFeeInr: 45, status: "Pending" });
     // The professional still sees their own link.
-    assert.equal((await h.get("/api/bookings/professional?scope=upcoming", { token: p.token })).data.data[0].meetingLink, "https://meet.google.com/abc-defg-hij");
+    assert.equal((await h.get("/api/bookings/professional?scope=upcoming", { token: p.token })).data.data[0].meetingLink, link);
 
     await h.model("GuidanceSessionBooking").updateOne({ _id: req.bookingId }, { startAt: new Date(Date.now() - 40 * 60000) });
     assert.match((await h.put(`/api/bookings/${req.bookingId}/complete`, {}, { token: p.token })).data.message, /hasn't paid/);

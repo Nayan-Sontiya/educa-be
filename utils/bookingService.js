@@ -11,7 +11,7 @@ const Counsellor = require("../models/Counsellor");
 const User = require("../models/User");
 const StudentAcademicProfile = require("../models/StudentAcademicProfile");
 const { shortName, CLASS_TEXT } = require("./profileReviews");
-const { cleanUrl } = require("./expertProfileFields");
+const { createMeeting, MeetError } = require("./meetService");
 const T = require("./bookingTime");
 const ProfessionalPayout = require("../models/ProfessionalPayout");
 const { getCommissionPercent } = require("./professionalPayout");
@@ -186,7 +186,11 @@ async function loadOwn(user, id) {
   return b;
 }
 
-/** PUT respond: { decision: "accept" | "decline", meetingLink, note } */
+/**
+ * PUT respond: { decision: "accept" | "decline", note }.
+ * Accepting creates the Google Meet link automatically (professionals no longer type one); if Google
+ * can't make it, the request stays waiting so they can try again.
+ */
 async function respond(user, id, body = {}, now = new Date()) {
   await expireStale(now);
   const b = await loadOwn(user, id);
@@ -194,9 +198,18 @@ async function respond(user, id, body = {}, now = new Date()) {
   const note = String(body.note || "").trim();
   if (note.length > NOTE_MAX) throw new BookingError(400, `Keep the note under ${NOTE_MAX} characters.`);
   if (body.decision === "accept") {
-    const link = cleanUrl(body.meetingLink);
-    if (!link) throw new BookingError(400, "Add the video call link (Google Meet, Zoom or Teams) so the student can join.");
-    Object.assign(b, { status: "Accepted", meetingLink: link, responseNote: note, respondedAt: now });
+    let meeting;
+    try {
+      meeting = await createMeeting();
+    } catch (err) {
+      if (err instanceof MeetError) throw new BookingError(err.status, err.message);
+      throw err;
+    }
+    // Only if nobody answered it meanwhile (e.g. a double tap), so one request never gets two links.
+    const set = { status: "Accepted", meetingLink: meeting.meetingUri, meetSpaceName: meeting.spaceName, responseNote: note, respondedAt: now };
+    const done = await GuidanceSessionBooking.updateOne({ _id: b._id, status: "Pending" }, { $set: set });
+    if (!done.modifiedCount) throw new BookingError(400, "This request was already answered.");
+    return GuidanceSessionBooking.findById(b._id);
   } else if (body.decision === "decline") {
     Object.assign(b, { status: "Rejected", responseNote: note, respondedAt: now, slotLock: undefined });
   } else {

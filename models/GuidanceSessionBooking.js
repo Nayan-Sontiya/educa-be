@@ -33,6 +33,8 @@ const guidanceSessionBookingSchema = new mongoose.Schema(
     responseNote: { type: String, trim: true, maxlength: 500 },
     /** Video call link the professional shares when accepting. */
     meetingLink: { type: String, trim: true },
+    /** Google Meet space behind meetingLink (spaces/...), created automatically on accept. */
+    meetSpaceName: { type: String, default: "" },
     cancelledBy: { type: String, enum: ["student", "professional"] },
     cancelReason: { type: String, trim: true, maxlength: 500 },
     cancelledAt: { type: Date },

@@ -23,6 +23,11 @@ const TEST_ENV = {
   WEBHOOK_SECRET: "whsec_test",
   // Payout accounts (Razorpay Route) are faked: see utils/payoutGateway.js.
   PAYOUT_GATEWAY: "simulate",
+  // Google Meet links are faked too: see utils/meetService.js.
+  MEET_GATEWAY: "simulate",
+  GOOGLE_MEET_CLIENT_EMAIL: "",
+  GOOGLE_MEET_PRIVATE_KEY: "",
+  GOOGLE_MEET_OWNER_EMAIL: "",
   CLOUDINARY_API_KEY: "",
   CLOUDINARY_API_SECRET: "",
   CLOUDINARY_CLOUD_NAME: "",

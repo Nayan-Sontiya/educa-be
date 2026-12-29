@@ -50,11 +50,11 @@ exports.getProfessional = handle(async (req, res) => {
   res.json({ success: true, data: list, counts });
 }, "Could not load sessions.");
 
-/** PUT /api/bookings/:id/respond { decision: "accept" | "decline", meetingLink, note } */
+/** PUT /api/bookings/:id/respond { decision: "accept" | "decline", note } — accepting creates the Meet link. */
 exports.respond = handle(async (req, res) => {
   const b = await S.respond(req.user, req.params.id, req.body);
   const [shaped] = await S.shapeForProfessional([b.toObject()]);
-  res.json({ success: true, data: shaped, message: b.status === "Accepted" ? "Session accepted." : "Request declined." });
+  res.json({ success: true, data: shaped, message: b.status === "Accepted" ? "Session accepted. The Google Meet link is ready." : "Request declined." });
 }, "Could not save your reply.");
 
 /** PUT /api/bookings/:id/cancel-session { reason } */
