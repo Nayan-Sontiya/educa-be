@@ -8,6 +8,7 @@ const School = require("../models/School");
 const AccountDeletionRequest = require("../models/AccountDeletionRequest");
 const GuidanceSessionBooking = require("../models/GuidanceSessionBooking");
 const { removeUserFeedback } = require("./profileReviews");
+const { removeMeetingsOf } = require("./meetService");
 const { resolveSchoolIdForUser } = require("./resolveSchoolId");
 
 /** Everything a student keeps in the career app, by userId. */
@@ -41,6 +42,7 @@ async function studentImpact(user, now = new Date()) {
 
 /** Delete a student account and its career data; open sessions are cancelled with a reason. */
 async function removeStudent(user, now = new Date()) {
+  await removeMeetingsOf(GuidanceSessionBooking, openStudentBookings(user._id, now));
   const cancelled = await GuidanceSessionBooking.updateMany(openStudentBookings(user._id, now), {
     $set: { status: "Cancelled", cancelledBy: "student", cancelReason: "The student closed their UtthanAI account.", cancelledAt: now },
     $unset: { slotLock: 1 },

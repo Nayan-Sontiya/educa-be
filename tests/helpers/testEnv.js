@@ -25,9 +25,9 @@ const TEST_ENV = {
   PAYOUT_GATEWAY: "simulate",
   // Google Meet links are faked too: see utils/meetService.js.
   MEET_GATEWAY: "simulate",
-  GOOGLE_MEET_CLIENT_EMAIL: "",
-  GOOGLE_MEET_PRIVATE_KEY: "",
-  GOOGLE_MEET_OWNER_EMAIL: "",
+  GOOGLE_OAUTH_CLIENT_ID: "",
+  GOOGLE_OAUTH_CLIENT_SECRET: "",
+  GOOGLE_MEET_REFRESH_TOKEN: "",
   CLOUDINARY_API_KEY: "",
   CLOUDINARY_API_SECRET: "",
   CLOUDINARY_CLOUD_NAME: "",

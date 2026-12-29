@@ -147,6 +147,7 @@ describe("Guidance session booking", () => {
     assert.equal(acc.status, 200, JSON.stringify(acc.data));
     const link = acc.data.data.meetingLink;
     assert.match(link, /^https:\/\/meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}$/);
+    assert.ok((await h.model("GuidanceSessionBooking").findById(req.bookingId).lean()).meetEventId, "calendar event kept for cancelling");
     assert.equal((await h.put(`/api/bookings/${req.bookingId}/respond`, { decision: "decline" }, { token: p.token })).status, 400);
 
     const mine = (await h.get("/api/bookings/mine", { token: s.token })).data.data;

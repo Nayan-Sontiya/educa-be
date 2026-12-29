@@ -11,7 +11,7 @@ const Counsellor = require("../models/Counsellor");
 const User = require("../models/User");
 const StudentAcademicProfile = require("../models/StudentAcademicProfile");
 const { shortName, CLASS_TEXT } = require("./profileReviews");
-const { createMeeting, MeetError } = require("./meetService");
+const { createMeeting, removeMeeting, MeetError } = require("./meetService");
 const T = require("./bookingTime");
 const ProfessionalPayout = require("../models/ProfessionalPayout");
 const { getCommissionPercent } = require("./professionalPayout");
@@ -175,6 +175,7 @@ async function cancelByStudent(studentUserId, id, body = {}, now = new Date()) {
   const reason = String(body.reason || "").trim().slice(0, NOTE_MAX);
   Object.assign(b, { status: "Cancelled", cancelledBy: "student", cancelReason: reason, cancelledAt: now, slotLock: undefined });
   await b.save();
+  removeMeeting(b.meetEventId);
   return b;
 }
 
@@ -200,15 +201,20 @@ async function respond(user, id, body = {}, now = new Date()) {
   if (body.decision === "accept") {
     let meeting;
     try {
-      meeting = await createMeeting();
+      // The professional is a guest on the calendar event (no email is sent); the student is added once paid.
+      const pro = await User.findById(b.professionalUserId).select("email").lean();
+      meeting = await createMeeting({ requestId: b._id, startAt: b.startAt, durationMin: b.durationMin, guestEmails: [pro?.email] });
     } catch (err) {
       if (err instanceof MeetError) throw new BookingError(err.status, err.message);
       throw err;
     }
     // Only if nobody answered it meanwhile (e.g. a double tap), so one request never gets two links.
-    const set = { status: "Accepted", meetingLink: meeting.meetingUri, meetSpaceName: meeting.spaceName, responseNote: note, respondedAt: now };
+    const set = { status: "Accepted", meetingLink: meeting.meetingUri, meetEventId: meeting.eventId, responseNote: note, respondedAt: now };
     const done = await GuidanceSessionBooking.updateOne({ _id: b._id, status: "Pending" }, { $set: set });
-    if (!done.modifiedCount) throw new BookingError(400, "This request was already answered.");
+    if (!done.modifiedCount) {
+      removeMeeting(meeting.eventId);
+      throw new BookingError(400, "This request was already answered.");
+    }
     return GuidanceSessionBooking.findById(b._id);
   } else if (body.decision === "decline") {
     Object.assign(b, { status: "Rejected", responseNote: note, respondedAt: now, slotLock: undefined });
@@ -228,6 +234,7 @@ async function cancelByProfessional(user, id, body = {}, now = new Date()) {
   if (reason.length > NOTE_MAX) throw new BookingError(400, `Keep the reason under ${NOTE_MAX} characters.`);
   Object.assign(b, { status: "Cancelled", cancelledBy: "professional", cancelReason: reason, cancelledAt: now, slotLock: undefined });
   await b.save();
+  removeMeeting(b.meetEventId);
   return b;
 }
 

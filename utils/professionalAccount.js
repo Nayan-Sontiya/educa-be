@@ -12,6 +12,7 @@ const GuidanceSessionBooking = require("../models/GuidanceSessionBooking");
 const ProfessionalPayout = require("../models/ProfessionalPayout");
 const { deleteOldPhoto } = require("./professionalDashboard");
 const { removeUserFeedback } = require("./profileReviews");
+const { removeMeetingsOf } = require("./meetService");
 
 const ROLES = {
   industry_expert: { Profile: IndustryExpert, Post: ExpertPost, postField: "expertId", type: "expert", label: "Industry expert" },
@@ -47,6 +48,7 @@ async function removeProfessional(user, now = new Date()) {
   const profile = await cfg.Profile.findOne({ userId: user._id });
   const name = profile?.fullName || user.name || "This " + cfg.label.toLowerCase();
 
+  await removeMeetingsOf(GuidanceSessionBooking, openBookings(user._id, now));
   const cancelled = await GuidanceSessionBooking.updateMany(openBookings(user._id, now), {
     $set: { status: "Cancelled", cancelledBy: "professional", cancelReason: `${name} closed their UtthanAI account.`, cancelledAt: now },
     $unset: { slotLock: 1 },
